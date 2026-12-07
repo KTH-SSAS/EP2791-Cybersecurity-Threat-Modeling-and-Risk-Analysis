@@ -1,0 +1,1210 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YACRAF Drag-and-Drop Risk Modeler</title>
+<style>
+  :root{
+    --bg:#f4f6fa; --panel:#ffffff; --ink:#1f2a44; --muted:#6b7488; --line:#d9dEE7;
+    --accent:#2f6fed; --accent2:#1f3864;
+    --attacker:#b4453c; --abuse:#c77d1a; --event:#4a73c4; --defense:#2e8b57;
+    --loss:#9d4edd; --actor:#0f766e;
+    --shadow:0 1px 3px rgba(20,30,60,.12),0 6px 18px rgba(20,30,60,.08);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;font-family:"Segoe UI",system-ui,Arial,sans-serif;color:var(--ink);background:var(--bg)}
+  #app{display:grid;grid-template-columns:200px 1fr 320px;grid-template-rows:52px 1fr;height:100vh;transition:grid-template-columns .18s ease}
+  /* no block selected: the inspector collapses and the canvas takes its space */
+  #app.no-selection{grid-template-columns:200px 1fr 0}
+  #app.no-selection #inspector{padding:0;border-left:0;overflow:hidden}
+  header{grid-column:1/4;display:flex;align-items:center;gap:10px;padding:0 14px;background:var(--accent2);color:#fff}
+  header h1{font-size:15px;margin:0;font-weight:600;letter-spacing:.2px}
+  header .sub{font-size:11px;opacity:.75;margin-left:2px}
+  header .spacer{flex:1}
+  header button,header label.btn{font:inherit;font-size:12px;background:#ffffff1a;color:#fff;border:1px solid #ffffff33;border-radius:6px;padding:6px 10px;cursor:pointer}
+  header button:hover,header label.btn:hover{background:#ffffff2e}
+  header button.primary{background:var(--accent);border-color:var(--accent)}
+  header input[type=number]{width:72px;font:inherit;font-size:12px;padding:5px 6px;border-radius:6px;border:1px solid #ffffff33;background:#ffffff1a;color:#fff}
+  header input[type=number]::placeholder{color:#ffffffaa}
+
+  /* Palette */
+  #palette{background:var(--panel);border-right:1px solid var(--line);padding:12px 10px;overflow:auto}
+  #palette h2{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);margin:4px 2px 8px}
+  .pal-item{display:flex;align-items:center;gap:8px;padding:9px 10px;margin-bottom:8px;border-radius:9px;background:#fff;border:1px solid var(--line);cursor:grab;font-size:13px;box-shadow:var(--shadow);user-select:none}
+  .pal-item:active{cursor:grabbing}
+  .pal-item .dot{width:12px;height:12px;border-radius:50%;flex:none}
+  .pal-note{font-size:11px;color:var(--muted);line-height:1.45;margin-top:8px;padding:8px;background:#f8fafc;border:1px solid var(--line);border-radius:8px}
+
+  /* Canvas */
+  #canvasWrap{position:relative;overflow:auto;background:
+     radial-gradient(circle at 1px 1px,#dde3ee 1px,transparent 0);background-size:22px 22px}
+  #canvas{position:relative;width:3000px;height:2000px}
+  #canvasWrap{cursor:grab;touch-action:none}
+  #canvasWrap.panning{cursor:grabbing;user-select:none}
+  #canvasWrap .node{cursor:default}
+  #edges{position:absolute;inset:0;width:3000px;height:2000px;pointer-events:none}
+  #edges path.edge{fill:none;stroke:#8893ab;stroke-width:1.8;stroke-linejoin:round;pointer-events:stroke;cursor:pointer}
+  #edges path.edge:hover{stroke:#e0484b;stroke-width:3}
+  #edges path.temp{fill:none;stroke:var(--accent);stroke-width:2;stroke-dasharray:5 4}
+
+  .node{position:absolute;width:196px;background:#fff;border:1px solid var(--line);border-radius:11px;box-shadow:var(--shadow);font-size:12px}
+  .node.sel{outline:2px solid var(--accent);outline-offset:1px}
+  .node .hd{display:flex;align-items:center;gap:7px;padding:8px 10px;border-radius:11px 11px 0 0;color:#fff;cursor:move;font-weight:600}
+  .node .hd .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .node .hd .x{cursor:pointer;opacity:.85;font-size:14px;line-height:1}
+  .node .bd{padding:8px 10px}
+  .node .bd .row{display:flex;justify-content:space-between;gap:6px;padding:2px 0;color:var(--ink)}
+  .node .bd .row b{color:var(--accent2)}
+  .node .bd .muted{color:var(--muted)}
+  .node[data-type=attacker] .hd{background:var(--attacker)}
+  .node[data-type=abuse]    .hd{background:var(--abuse)}
+  .node[data-type=event]    .hd{background:var(--event)}
+  .node[data-type=defense]  .hd{background:var(--defense)}
+  .node[data-type=loss]     .hd{background:var(--loss)}
+  .node[data-type=actor]    .hd{background:var(--actor)}
+  .port{position:absolute;width:14px;height:14px;border-radius:50%;background:#fff;border:2px solid #8893ab;top:50%;transform:translateY(-50%);cursor:crosshair}
+  .port:hover{border-color:var(--accent);background:#eaf1ff}
+  .port.in{left:-8px}
+  .port.out{right:-8px}
+
+  /* Inspector */
+  #inspector{background:var(--panel);border-left:1px solid var(--line);padding:14px;overflow:auto}
+  #inspector h2{font-size:13px;margin:0 0 4px}
+  #inspector .type-chip{display:inline-block;font-size:11px;color:#fff;border-radius:20px;padding:2px 9px;margin-bottom:10px}
+  #inspector label{display:block;font-size:11.5px;color:var(--muted);margin:9px 0 3px;letter-spacing:.2px}
+  #inspector input,#inspector select{width:100%;font:inherit;font-size:13px;padding:6px 7px;border:1px solid var(--line);border-radius:7px;background:#fff}
+  #inspector .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  #inspector .out{margin-top:14px;padding:10px;border-radius:9px;background:#f3f7ff;border:1px solid #d6e2ff}
+  #inspector .out .row{display:flex;justify-content:space-between;padding:3px 0;font-size:13px}
+  #inspector .out .row b{color:var(--accent2)}
+  #inspector .hint{font-size:11px;color:var(--muted);line-height:1.5;margin-top:6px}
+  #inspector .empty{color:var(--muted);font-size:13px;line-height:1.6;margin-top:30px;text-align:center}
+  .engine{font-size:11px;padding:3px 8px;border-radius:20px;background:#ffffff1a;border:1px solid #ffffff33;white-space:nowrap}
+  .engine.py{background:#2e9d6a;border-color:#2e9d6a}
+  #modal{position:fixed;inset:0;background:#0f172a66;display:none;align-items:center;justify-content:center;z-index:60}
+  #modal.show{display:flex}
+  #modal .box{background:#fff;border-radius:12px;box-shadow:var(--shadow);width:min(560px,92vw);max-height:80vh;overflow:auto;padding:18px 20px}
+  #modal h2{font-size:15px;margin:0 0 6px}
+  #modal p{font-size:12.5px;color:var(--muted);line-height:1.5;margin:4px 0 12px}
+  #modal .save{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 10px;border:1px solid var(--line);border-radius:8px;margin:6px 0;cursor:pointer;font-size:13px}
+  #modal .save:hover{border-color:var(--accent);background:#f3f7ff}
+  #modal .save small{color:var(--muted)}
+  #modal .close{float:right;cursor:pointer;font-size:18px;line-height:1;color:var(--muted)}
+  #modal details{margin-top:10px;font-size:12.5px}
+  #modal pre{white-space:pre-wrap;font-size:11.5px;background:#f6f7fb;border-radius:8px;padding:10px}
+  .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#1f2a44;color:#fff;padding:9px 16px;border-radius:8px;font-size:13px;box-shadow:var(--shadow);opacity:0;transition:opacity .2s;pointer-events:none;z-index:50}
+  .toast.show{opacity:1}
+  kbd{background:#eef1f6;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 5px;font-size:11px;font-family:inherit}
+</style>
+</head>
+<body>
+<div id="app" class="no-selection">
+  <header>
+    <h1>YACRAF&nbsp;Modeler <span class="sub">drag-and-drop abuse-case risk calculator</span></h1>
+    <div class="spacer"></div>
+    <label style="font-size:12px;opacity:.85">samples
+      <input type="number" id="samples" value="10000" min="200" max="200000" step="1000" title="Monte Carlo sample count">
+    </label>
+    <span class="engine" id="engine" title="Which calculation engine the Calculate button uses">Engine: browser</span>
+    <button class="primary" id="btnCalc">▶ Calculate</button>
+    <button id="btnImport" title="Import a project saved in the YACRAF Calculator Tool">Import project</button>
+    <button id="btnExample">Load example</button>
+    <button id="btnExport" title="Export the project as a PDF report or a JSON file">Export</button>
+    <button id="btnSave">Save</button>
+    <label class="btn">Load<input type="file" id="fileLoad" accept="application/json" hidden></label>
+    <button id="btnClear">Clear</button>
+  </header>
+
+  <aside id="palette">
+    <h2>Blocks</h2>
+    <div class="pal-item" draggable="true" data-type="attacker"><span class="dot" style="background:var(--attacker)"></span>Attacker</div>
+    <div class="pal-item" draggable="true" data-type="abuse"><span class="dot" style="background:var(--abuse)"></span>Abuse case</div>
+    <div class="pal-item" draggable="true" data-type="event"><span class="dot" style="background:var(--event)"></span>Attack event</div>
+    <div class="pal-item" draggable="true" data-type="defense"><span class="dot" style="background:var(--defense)"></span>Defense</div>
+    <div class="pal-item" draggable="true" data-type="loss"><span class="dot" style="background:var(--loss)"></span>Loss event</div>
+    <div class="pal-item" draggable="true" data-type="actor"><span class="dot" style="background:var(--actor)"></span>Actor</div>
+    <div class="pal-note">
+      <b>Edit a block</b><br>Click it: its values open on the right. Click empty canvas to close the panel.<br><br>
+      <b>How to connect</b><br>
+      Drag a block onto the canvas. Drag from a node's right (<b>●</b> out) port to another node's left (<b>●</b> in) port.<br><br>
+      Attacker → Abuse case → Attack event(s) → Loss → Actor. Defenses attach to attack events. Click an edge to delete it; select a node and press <kbd>Del</kbd>.
+    </div>
+  </aside>
+
+  <main id="canvasWrap">
+    <div id="canvas">
+      <svg id="edges">
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#8893ab"/>
+          </marker>
+        </defs>
+      </svg>
+    </div>
+  </main>
+
+  <aside id="inspector">
+  </aside>
+</div>
+<div class="toast" id="toast"></div>
+<div id="modal"><div class="box" id="modalBox"></div></div>
+
+<script>
+/* ============================================================================
+   YACRAF Drag-and-Drop Risk Modeler
+   Implements the bundled-metamodel calculation chain from
+   Course-material/lectures/Yacraf-calculations.md:
+     TC   = (Sk+Res+Sp)/3
+     PoC  = 0.1*(AtAS+WoO)/2
+     PoA  = 0.1*(PEoA+PBoS+RT+AtR+(10-PD)+(10-CfCD))/6   (AtR unscaled, as in the bundled
+            YACRAF 1 metamodel since the fix-atr-scalar change)
+     TEP  = PoC*PoA
+     GD   = Monte-Carlo min-over-plans of summed Local Difficulty + Defense Impact
+            (OR = cheapest alternative per sample; AND = set-union of sources)
+     PoS  = (1/N) * #{ EffortSpent(s) > GlobalDifficulty(s) }   (single success ratio)
+     p_j  = TEP_j * PoS_terminal ;  LP = 1 - Prod(1-p_j) ;  LR = LM * LP
+     AR   = Sum LR over an actor's loss events
+   ========================================================================== */
+
+const TYPES = {
+  attacker:{label:'Attacker'}, abuse:{label:'Abuse case'}, event:{label:'Attack event'},
+  defense:{label:'Defense'}, loss:{label:'Loss event'}, actor:{label:'Actor'}
+};
+// allowed edge from->to
+const EDGE_OK = {
+  'attacker|abuse':1, 'abuse|event':1, 'abuse|loss':1,
+  'event|event':1, 'defense|event':1, 'loss|actor':1
+};
+
+let state = { nodes:[], edges:[], seq:1 };
+let selected = null;
+
+const $ = s=>document.querySelector(s);
+const canvas = $('#canvas'), svg = $('#edges'), insp = $('#inspector');
+
+/* ---------- defaults per node type ---------- */
+function defaults(type){
+  switch(type){
+    case 'attacker': return {name:'Attacker', skill:5, resources:5, sponsorship:5};
+    case 'abuse':    return {name:'Abuse case', useTC:true, atas:5, woo:5,
+                             peoa:5, pbos:5, rt:5, atr:5, pd:5, cfcd:5, effort:'5 / 10 / 20'};
+    case 'event':    return {name:'Attack event', gate:'OR', ld:'1 / 2 / 4'};
+    case 'defense':  return {name:'Defense', dmi:'1 / 2 / 3', dmc:'0'};
+    case 'loss':     return {name:'Loss event', lm:'triangular / 30 / 80 / 200'};
+    case 'actor':    return {name:'Actor'};
+  }
+}
+
+/* ============================================================================
+   Distribution parsing + sampling  (syntax from Yacraf-calculations.md)
+   ========================================================================== */
+function randn(){ // standard normal, Box-Muller
+  let u=0,v=0; while(u===0)u=Math.random(); while(v===0)v=Math.random();
+  return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);
+}
+function parseDist(spec){
+  spec = String(spec==null?'':spec).trim();
+  if(spec==='') return {fn:()=>0, label:'0'};
+  // optional "offset + dist"
+  let offset=0, rest=spec;
+  const plus = spec.indexOf('+');
+  if(plus>-1){
+    const a = spec.slice(0,plus).trim(), b = spec.slice(plus+1).trim();
+    if(a!=='' && !isNaN(parseFloat(a)) && a.indexOf('/')<0){ offset=parseFloat(a); rest=b; }
+  }
+  const parts = rest.split('/').map(p=>p.trim()).filter(p=>p!=='');
+  const num = parts.map(parseFloat);
+  const named = isNaN(parseFloat(parts[0]));
+  const name = named ? parts[0].toLowerCase() : null;
+  const p = named ? num.slice(1) : num;        // numeric params after optional name
+  let fn;
+  if(!named && p.length===1){ const c=p[0]; fn=()=>c; }
+  else if(!named && p.length===2){ const[a,b]=p; fn=()=>a+(b-a)*Math.random(); }           // bare a/b = uniform
+  else if(!named && p.length>=3){ fn=triangular(p[0],p[1],p[2]); }                          // bare a/m/b = triangular
+  else if(name==='uniform'){ const[a,b]=p; fn=()=>a+(b-a)*Math.random(); }
+  else if(name==='triangular'||name==='triangle'){ fn=triangular(p[0],p[1],p[2]); }
+  else if(name==='normal'){ const[m,s]=p; fn=()=>{let x; do{x=m+s*randn();}while(x<0); return x;}; }
+  else if(name==='lognormal'){ const[med,gsd]=p; const lm=Math.log(med), lg=Math.log(gsd);
+        fn=()=>Math.exp(lm+lg*randn()); }
+  else if(name==='exponential'||name==='exp'){ const th=p[0]; fn=()=>-th*Math.log(1-Math.random()); }
+  else { const c=num[0]||0; fn=()=>c; }
+  return {fn:()=> offset + fn(), label:spec};
+}
+function triangular(a,m,b){
+  if(b<=a) return ()=>a;
+  const Fc=(m-a)/(b-a);
+  return ()=>{ const u=Math.random();
+    return u<Fc ? a+Math.sqrt(u*(b-a)*(m-a)) : b-Math.sqrt((1-u)*(b-a)*(b-m)); };
+}
+function sampleVec(spec,N){ const d=parseDist(spec),v=new Float64Array(N); for(let i=0;i<N;i++)v[i]=d.fn(); return v; }
+function pct(vec,q){ const a=Float64Array.from(vec).sort(); const i=Math.min(a.length-1,Math.max(0,Math.floor(q*(a.length-1)))); return a[i]; }
+function fmt(x){ if(x==null||isNaN(x))return '–'; if(Math.abs(x)>=100)return x.toFixed(0); if(Math.abs(x)>=10)return x.toFixed(1); return x.toFixed(2); }
+
+/* ============================================================================
+   Graph helpers
+   ========================================================================== */
+const nodeById = id => state.nodes.find(n=>n.id===id);
+const edgesInto  = id => state.edges.filter(e=>e.to===id);
+const edgesFrom  = id => state.edges.filter(e=>e.from===id);
+function preds(eventId){ // attack-event predecessors
+  return edgesInto(eventId).map(e=>nodeById(e.from)).filter(n=>n&&n.type==='event');
+}
+function defensesOf(eventId){
+  return edgesInto(eventId).map(e=>nodeById(e.from)).filter(n=>n&&n.type==='defense');
+}
+
+/* ============================================================================
+   Calculation engine
+   ========================================================================== */
+function calculateInBrowser(){
+  const N = sampleCount();
+  // 1) atomic source sample vectors: each event LD and each defense DMI
+  const src = {}; // id -> Float64Array
+  for(const n of state.nodes){
+    if(n.type==='event')   src[n.id+':LD']  = sampleVec(n.f.ld, N);
+    if(n.type==='defense') src[n.id+':DMI'] = sampleVec(n.f.dmi, N);
+  }
+  // 2) Global Difficulty plans per attack event (memoized, cycle-guarded)
+  const planMemo = {}, inProg = {};
+  function plansFor(id){
+    if(planMemo[id]) return planMemo[id];
+    const n = nodeById(id);
+    const own = [id+':LD', ...defensesOf(id).map(d=>d.id+':DMI')];
+    if(inProg[id]) return [new Set(own)]; // break cycle
+    inProg[id]=true;
+    const P = preds(id);
+    let plans;
+    if(n.f.gate==='ROOT' || P.length===0){
+      plans = [new Set(own)];
+    } else if(n.f.gate==='AND'){
+      let combos = [[]];
+      for(const pr of P){
+        const prPlans = plansFor(pr.id); const next=[];
+        for(const c of combos) for(const pp of prPlans) next.push(c.concat([pp]));
+        combos = next;
+        if(combos.length>4000){ combos=combos.slice(0,4000); break; }
+      }
+      plans = combos.map(c=>{ const s=new Set(own); c.forEach(set=>set.forEach(x=>s.add(x))); return s; });
+    } else { // OR
+      plans = [];
+      for(const pr of P) for(const pp of plansFor(pr.id)){ const s=new Set(own); pp.forEach(x=>s.add(x)); plans.push(s); }
+    }
+    // dedupe
+    const seen={}, uniq=[];
+    for(const s of plans){ const k=[...s].sort().join('|'); if(!seen[k]){seen[k]=1;uniq.push(s);} }
+    inProg[id]=false;
+    return planMemo[id]=uniq.slice(0,6000);
+  }
+  function gdVec(id){
+    const plans = plansFor(id);
+    const planArrs = plans.map(s=>[...s]);
+    const gd = new Float64Array(N);
+    for(let i=0;i<N;i++){
+      let best=Infinity;
+      for(const pa of planArrs){ let sum=0; for(const sid of pa) sum+=src[sid][i]; if(sum<best)best=sum; }
+      gd[i]=best;
+    }
+    return gd;
+  }
+  const gdCache={};
+  for(const n of state.nodes) if(n.type==='event') gdCache[n.id]=gdVec(n.id);
+
+  // 3) attacker TC
+  const tc={};
+  for(const n of state.nodes) if(n.type==='attacker'){
+    const f=n.f; const v=(num(f.skill)+num(f.resources)+num(f.sponsorship))/3;
+    tc[n.id]=v; n.result={TC:v};
+  }
+  // 4) abuse cases: PoC, PoA, TEP, ES, terminal PoS
+  for(const n of state.nodes) if(n.type==='abuse'){
+    const f=n.f;
+    // AtAS: inherit TC from connected attacker if useTC
+    let atas=num(f.atas);
+    const att = edgesInto(n.id).map(e=>nodeById(e.from)).find(x=>x&&x.type==='attacker');
+    if(f.useTC && att) atas = tc[att.id];
+    const PoC = 0.1*(atas+num(f.woo))/2;
+    const PoA = 0.1*(num(f.peoa)+num(f.pbos)+num(f.rt)+num(f.atr)+(10-num(f.pd))+(10-num(f.cfcd)))/6;
+    const TEP = PoC*PoA;
+    // terminal attack event = event this abuse case points to
+    const term = edgesFrom(n.id).map(e=>nodeById(e.to)).find(x=>x&&x.type==='event');
+    let PoS=null;
+    if(term){
+      const es=sampleVec(f.effort,N), gd=gdCache[term.id];
+      let c=0; for(let i=0;i<N;i++) if(es[i]>gd[i]) c++;
+      PoS=c/N;
+    }
+    n.result={PoC,PoA,TEP,PoS,atas,termId:term?term.id:null};
+  }
+  // 5) event result summaries
+  for(const n of state.nodes) if(n.type==='event'){
+    const g=gdCache[n.id];
+    n.result={GD50:pct(g,.5),GD5:pct(g,.05),GD95:pct(g,.95)};
+  }
+  for(const n of state.nodes) if(n.type==='defense'){
+    const d=sampleVec(n.f.dmi,N); n.result={DMI50:pct(d,.5),DMC:num(n.f.dmc)};
+  }
+  // 6) loss events: LP (union), LR distribution
+  const lrVec={};
+  for(const n of state.nodes) if(n.type==='loss'){
+    const contab = edgesInto(n.id).map(e=>nodeById(e.from)).filter(x=>x&&x.type==='abuse');
+    const ps=[]; const detail=[];
+    for(const ac of contab){
+      const r=ac.result; if(!r) continue;
+      const pj=(r.TEP||0)*(r.PoS==null?0:r.PoS);
+      ps.push(pj); detail.push({name:ac.f.name,TEP:r.TEP,PoS:r.PoS,pj});
+    }
+    let LP=0; for(const pj of ps) LP=1-(1-LP)*(1-pj); // = 1-Prod(1-pj)
+    const lm=sampleVec(n.f.lm,N); const lr=new Float64Array(N);
+    for(let i=0;i<N;i++) lr[i]=lm[i]*LP;
+    lrVec[n.id]=lr;
+    n.result={LP,LR50:pct(lr,.5),LR5:pct(lr,.05),LR95:pct(lr,.95),LM50:pct(lm,.5),detail};
+  }
+  // 7) actors: AR = sum LR of connected losses
+  for(const n of state.nodes) if(n.type==='actor'){
+    const losses = edgesInto(n.id).map(e=>nodeById(e.from)).filter(x=>x&&x.type==='loss');
+    const ar=new Float64Array(N);
+    for(const l of losses){ const v=lrVec[l.id]; if(v) for(let i=0;i<N;i++) ar[i]+=v[i]; }
+    n.result={AR50:pct(ar,.5),AR5:pct(ar,.05),AR95:pct(ar,.95),count:losses.length};
+  }
+  renderAllNodeBodies();
+  if(selected) renderInspector();
+  toast('Calculated in the browser with '+N.toLocaleString()+' samples');
+}
+function num(x){ const v=parseFloat(x); return isNaN(v)?0:v; }
+
+/* ============================================================================
+   Rendering
+   ========================================================================== */
+function addNode(type,x,y){
+  const n={id:'n'+(state.seq++), type, x, y, f:defaults(type), result:null};
+  state.nodes.push(n); renderNode(n); select(n.id); return n;
+}
+function renderNode(n){
+  let el=document.getElementById(n.id);
+  if(!el){
+    el=document.createElement('div'); el.className='node'; el.id=n.id; el.dataset.type=n.type;
+    el.innerHTML='<div class="hd"><span class="t"></span><span class="x" title="delete">×</span></div>'+
+                 '<div class="bd"></div><div class="port in" data-port="in"></div><div class="port out" data-port="out"></div>';
+    canvas.appendChild(el);
+    el.querySelector('.hd').addEventListener('pointerdown',e=>startMove(e,n));
+    el.querySelector('.x').addEventListener('pointerdown',e=>{e.stopPropagation();});
+    el.querySelector('.x').addEventListener('click',e=>{e.stopPropagation();removeNode(n.id);});
+    el.addEventListener('pointerdown',()=>select(n.id));
+    el.querySelector('.port.out').addEventListener('pointerdown',e=>startEdge(e,n));
+  }
+  el.style.left=n.x+'px'; el.style.top=n.y+'px';
+  el.querySelector('.t').textContent=n.f.name||TYPES[n.type].label;
+  renderNodeBody(n);
+}
+function renderNodeBody(n){
+  const el=document.getElementById(n.id); if(!el)return;
+  const bd=el.querySelector('.bd'); const r=n.result; let h='';
+  const row=(k,v)=>`<div class="row"><span class="muted" title="${expand(k)}">${k}</span><b>${v}</b></div>`;
+  if(n.type==='attacker') h=row('TC', r?fmt(r.TC):'—');
+  if(n.type==='abuse') h=
+     row('PoC', r?fmt(r.PoC):'—')+row('PoA', r?fmt(r.PoA):'—')+
+     row('TEP', r?fmt(r.TEP):'—')+row('PoS', r&&r.PoS!=null?fmt(r.PoS):'—');
+  if(n.type==='event') h=`<div class="row"><span class="muted">gate</span><b>${n.f.gate}</b></div>`+
+     row('GD P50', r?fmt(r.GD50):'—');
+  if(n.type==='defense') h=`<div class="row"><span class="muted">impact</span><b>${r?fmt(r.DMI50):'—'}</b></div>`;
+  if(n.type==='loss') h=row('LP', r?fmt(r.LP):'—')+row('LR P50', r?fmt(r.LR50):'—');
+  if(n.type==='actor') h=row('Risk P50', r?fmt(r.AR50):'—');
+  bd.innerHTML=h;
+}
+function renderAllNodeBodies(){ state.nodes.forEach(renderNodeBody); state.nodes.forEach(n=>{ // refresh titles too
+  const el=document.getElementById(n.id); if(el) el.querySelector('.t').textContent=n.f.name||TYPES[n.type].label; }); }
+
+function removeNode(id){
+  state.edges=state.edges.filter(e=>e.from!==id&&e.to!==id);
+  state.nodes=state.nodes.filter(n=>n.id!==id);
+  const el=document.getElementById(id); if(el)el.remove();
+  if(selected===id){selected=null;renderInspector();}
+  drawEdges();
+}
+function select(id){
+  selected=id;
+  document.querySelectorAll('.node').forEach(e=>e.classList.toggle('sel',e.id===id));
+  renderInspector();
+}
+
+/* ---------- edges ---------- */
+function portXY(id,which){
+  const el=document.getElementById(id); const n=nodeById(id);
+  const w=el.offsetWidth,h=el.offsetHeight;
+  return which==='out' ? {x:n.x+w, y:n.y+h/2} : {x:n.x, y:n.y+h/2};
+}
+function edgePath(a,b){ const dx=Math.max(40,Math.abs(b.x-a.x)/2);
+  return `M${a.x},${a.y} C${a.x+dx},${a.y} ${b.x-dx},${b.y} ${b.x},${b.y}`; }
+
+/* ---------- edge routing ----------
+   Each connection is routed on an 8-px grid with A* search: right-angled lines that go around
+   blocks, leave a block to the right and enter the next block from the left. Turns cost extra
+   (fewer bends), running along a line another connection already uses costs a lot (no overlaps),
+   and crossing one costs a little (crossings are allowed, at right angles). Where a block has
+   several connections on one side, their ends are spread along that side, ordered by the
+   position of the block at the other end, so they do not cross near the block. */
+const RG=8, RPAD=10, RSTUB=18, TURN_COST=5, OVERLAP_COST=14, CROSS_COST=2, CLEAR_COST=1;
+let routes={};             // edge key -> {d, cells:[index,bit,...]}
+let grid=null;             // {w,h,blocked:Uint8Array, used:Uint8Array, near:Uint8Array}
+let astar=null;            // reusable search arrays
+const edgeKey=e=>e.from+'>'+e.to;
+function nodeBox(n){ const el=document.getElementById(n.id); return {x:n.x,y:n.y,w:el?el.offsetWidth:196,h:el?el.offsetHeight:80}; }
+
+function portLayout(boxes,edges=state.edges){
+  const ends={}, outs={}, ins={};
+  for(const e of edges){ if(!boxes[e.from]||!boxes[e.to])continue;
+    (outs[e.from]=outs[e.from]||[]).push(e); (ins[e.to]=ins[e.to]||[]).push(e); }
+  const cy=id=>boxes[id].y+boxes[id].h/2, cx=id=>boxes[id].x;
+  const spread=(id,list,other,side)=>{
+    const b=boxes[id], k=list.length;
+    list.sort((p,q)=>(cy(other(p))-cy(other(q)))||(cx(other(p))-cx(other(q))));
+    const top=b.y+Math.min(14,b.h/3), bottom=b.y+b.h-Math.min(14,b.h/3);
+    list.forEach((e,i)=>{ const y=k===1?b.y+b.h/2:top+(bottom-top)*i/(k-1);
+      (ends[edgeKey(e)]=ends[edgeKey(e)]||{})[side]={x:side==='out'?b.x+b.w:b.x, y}; });
+  };
+  for(const id in outs) spread(id,outs[id],e=>e.to,'out');
+  for(const id in ins) spread(id,ins[id],e=>e.from,'in');
+  return ends;
+}
+
+function buildGrid(boxes,widthPx=canvas.offsetWidth,heightPx=canvas.offsetHeight){
+  const W=Math.ceil(widthPx/RG)+2, H=Math.ceil(heightPx/RG)+2;
+  const blocked=new Uint8Array(W*H), near=new Uint8Array(W*H);
+  for(const id in boxes){ const b=boxes[id];
+    const x0=Math.max(0,Math.floor((b.x-RPAD)/RG)), x1=Math.min(W-1,Math.ceil((b.x+b.w+RPAD)/RG));
+    const y0=Math.max(0,Math.floor((b.y-RPAD)/RG)), y1=Math.min(H-1,Math.ceil((b.y+b.h+RPAD)/RG));
+    for(let y=y0;y<=y1;y++) for(let x=x0;x<=x1;x++) blocked[y*W+x]=1;
+    // a soft margin around blocks keeps lines from hugging them
+    for(let y=Math.max(0,y0-2);y<=Math.min(H-1,y1+2);y++) for(let x=Math.max(0,x0-2);x<=Math.min(W-1,x1+2);x++) near[y*W+x]=1;
+  }
+  if(!astar||astar.size<W*H*4){ const n=W*H*4;
+    astar={size:n,g:new Float64Array(n),parent:new Int32Array(n),stamp:new Int32Array(n),closed:new Int32Array(n),gen:0}; }
+  grid={W,H,blocked,near,used:new Uint8Array(W*H)};
+}
+const DX=[1,0,-1,0], DY=[0,1,0,-1]; // right, down, left, up
+
+function findRoute(sx,sy,tx,ty,margin,budget){
+  const {W,H,blocked,near,used}=grid;
+  const x0=Math.max(0,Math.min(sx,tx)-margin), x1=Math.min(W-1,Math.max(sx,tx)+margin);
+  const y0=Math.max(0,Math.min(sy,ty)-margin), y1=Math.min(H-1,Math.max(sy,ty)+margin);
+  const A=astar; const gen=++A.gen;
+  const heapI=[], heapF=[];
+  const push=(i,f)=>{ heapI.push(i); heapF.push(f); let c=heapI.length-1;
+    while(c>0){ const p=(c-1)>>1; if(heapF[p]<=heapF[c])break;
+      [heapI[p],heapI[c]]=[heapI[c],heapI[p]]; [heapF[p],heapF[c]]=[heapF[c],heapF[p]]; c=p; } };
+  const pop=()=>{ const top=heapI[0], li=heapI.pop(), lf=heapF.pop();
+    if(heapI.length){ heapI[0]=li; heapF[0]=lf; let c=0;
+      for(;;){ const l=2*c+1, r=l+1; let m=c;
+        if(l<heapI.length&&heapF[l]<heapF[m])m=l; if(r<heapI.length&&heapF[r]<heapF[m])m=r;
+        if(m===c)break; [heapI[m],heapI[c]]=[heapI[c],heapI[m]]; [heapF[m],heapF[c]]=[heapF[c],heapF[m]]; c=m; } }
+    return top; };
+  const free=(x,y)=>x>=x0&&x<=x1&&y>=y0&&y<=y1&&(!blocked[y*W+x]||(x===sx&&y===sy)||(x===tx&&y===ty));
+  const start=(sy*W+sx)*4+0; A.stamp[start]=gen; A.g[start]=0; A.parent[start]=-1;
+  push(start,Math.abs(tx-sx)+Math.abs(ty-sy));
+  while(heapI.length&&budget-->0){
+    const s=pop(); if(A.closed[s]===gen)continue; A.closed[s]=gen;
+    const d=s&3, c=s>>2, x=c%W, y=(c-x)/W;
+    if(x===tx&&y===ty&&d===0) return s;           // arrive heading right, into the left side
+    for(let nd=0;nd<4;nd++){
+      if(nd===((d+2)&3))continue;                   // no U-turns
+      const nx=x+DX[nd], ny=y+DY[nd]; if(!free(nx,ny))continue;
+      const ci=ny*W+nx, horizontal=(nd&1)===0, u=used[ci];
+      let cost=1+(nd!==d?TURN_COST:0)+(near[ci]?CLEAR_COST:0);
+      if(u){ const same=horizontal?(u&1):(u&2), other=horizontal?(u&2):(u&1);
+        if(same)cost+=OVERLAP_COST; else if(other)cost+=CROSS_COST; }
+      const ns=ci*4+nd, ng=A.g[s]+cost;
+      if(A.stamp[ns]!==gen||ng<A.g[ns]){ A.stamp[ns]=gen; A.g[ns]=ng; A.parent[ns]=s;
+        push(ns,ng+Math.abs(tx-nx)+Math.abs(ty-ny)+(nd!==0?1:0)); }
+    }
+  }
+  return -1;
+}
+
+function routeEdge(e,ends){
+  const p=ends[edgeKey(e)]; if(!p||!p.out||!p.in) return null;
+  const {W}=grid;
+  const sx=Math.round((p.out.x+RSTUB)/RG), sy=Math.round(p.out.y/RG);
+  const tx=Math.round((p.in.x-RSTUB)/RG),  ty=Math.round(p.in.y/RG);
+  let end=findRoute(sx,sy,tx,ty,30,60000);
+  if(end<0) end=findRoute(sx,sy,tx,ty,400,1500000);   // long connections need a wider, longer search
+  if(end<0) return {d:edgePath(p.out,p.in),cells:[],pts:[p.out,p.in]};
+  // walk back to the start: grid cells, then the corner points
+  const cells=[]; for(let s=end;s>=0;s=astar.parent[s]) cells.push(s);
+  cells.reverse();
+  const pts=[], mark=[];
+  for(let i=0;i<cells.length;i++){
+    const c=cells[i]>>2, d=cells[i]&3, x=c%W, y=(c-x)/W;
+    mark.push(c,(d&1)?2:1);
+    const nextD=i+1<cells.length?(cells[i+1]&3):d;
+    if(i===0||i===cells.length-1||nextD!==d) pts.push({x:x*RG,y:y*RG});
+  }
+  // the first and last horizontal runs sit exactly at the port heights
+  const sy0=pts[0].y, ty0=pts[pts.length-1].y;
+  for(const q of pts){ if(q.y===sy0) q.y=p.out.y; else break; }
+  for(let i=pts.length-1;i>=0;i--){ if(pts[i].y===ty0) pts[i].y=p.in.y; else break; }
+  pts.unshift({x:p.out.x,y:p.out.y}); pts.push({x:p.in.x,y:p.in.y});
+  return {d:roundedPath(pts),cells:mark,pts};
+}
+
+function roundedPath(pts){
+  // drop repeated and in-line points, then round each corner
+  const q=[pts[0]];
+  for(let i=1;i<pts.length;i++){ const a=q[q.length-1], b=pts[i]; if(a.x===b.x&&a.y===b.y)continue;
+    if(q.length>1){ const z=q[q.length-2]; if((z.x===a.x&&a.x===b.x)||(z.y===a.y&&a.y===b.y)){ q[q.length-1]=b; continue; } }
+    q.push(b); }
+  let d=`M${q[0].x},${q[0].y}`;
+  for(let i=1;i<q.length-1;i++){ const a=q[i-1], b=q[i], c=q[i+1];
+    const r=Math.min(7,Math.hypot(b.x-a.x,b.y-a.y)/2,Math.hypot(c.x-b.x,c.y-b.y)/2);
+    const ux=Math.sign(b.x-a.x), uy=Math.sign(b.y-a.y), vx=Math.sign(c.x-b.x), vy=Math.sign(c.y-b.y);
+    d+=` L${b.x-ux*r},${b.y-uy*r} Q${b.x},${b.y} ${b.x+vx*r},${b.y+vy*r}`; }
+  const z=q[q.length-1]; return d+` L${z.x},${z.y}`;
+}
+
+function markUsed(route){ if(!route)return; const u=grid.used; for(let i=0;i<route.cells.length;i+=2) u[route.cells[i]]|=route.cells[i+1]; }
+
+/* Route all connections, or (while a block is being dragged) only those touching it. */
+function routeEdges(onlyNodeId){
+  const boxes={}; for(const n of state.nodes) boxes[n.id]=nodeBox(n);
+  buildGrid(boxes);
+  const ends=portLayout(boxes);
+  const live=state.edges.filter(e=>boxes[e.from]&&boxes[e.to]);
+  const keep=onlyNodeId?live.filter(e=>e.from!==onlyNodeId&&e.to!==onlyNodeId&&routes[edgeKey(e)]):[];
+  const redo=live.filter(e=>!keep.includes(e));
+  const next={}; for(const e of keep){ next[edgeKey(e)]=routes[edgeKey(e)]; markUsed(routes[edgeKey(e)]); }
+  // short connections first: they get the straight lines, longer ones bend around them
+  const len=e=>Math.abs(boxes[e.to].x-boxes[e.from].x)+Math.abs(boxes[e.to].y-boxes[e.from].y);
+  redo.sort((p,q)=>len(p)-len(q));
+  for(const e of redo){ const r=routeEdge(e,ends); next[edgeKey(e)]=r; markUsed(r); }
+  routes=next;
+}
+
+function drawEdges(onlyNodeId){
+  routeEdges(onlyNodeId);
+  [...svg.querySelectorAll('path.edge')].forEach(p=>p.remove());
+  for(const e of state.edges){
+    const r=routes[edgeKey(e)]; if(!r)continue;
+    const p=document.createElementNS('http://www.w3.org/2000/svg','path');
+    p.setAttribute('class','edge'); p.setAttribute('marker-end','url(#arrow)');
+    p.setAttribute('d',r.d);
+    p.addEventListener('click',()=>{ state.edges=state.edges.filter(x=>x!==e); drawEdges(); toast('Edge removed'); });
+    svg.appendChild(p);
+  }
+}
+
+/* ---------- interactions: move node ---------- */
+let moving=null;
+function startMove(e,n){
+  if(e.target.classList.contains('x'))return;
+  e.preventDefault(); select(n.id);
+  const r=canvas.getBoundingClientRect();
+  moving={n, dx:(e.clientX-r.left)-n.x, dy:(e.clientY-r.top)-n.y};
+  window.addEventListener('pointermove',onMove);
+  window.addEventListener('pointerup',endMove);
+}
+function onMove(e){
+  const r=canvas.getBoundingClientRect();
+  moving.n.x=Math.max(0,(e.clientX-r.left)-moving.dx);
+  moving.n.y=Math.max(0,(e.clientY-r.top)-moving.dy);
+  fitCanvas();
+  const el=document.getElementById(moving.n.id); el.style.left=moving.n.x+'px'; el.style.top=moving.n.y+'px';
+  if(!moving.frame) moving.frame=requestAnimationFrame(()=>{ if(moving){ moving.frame=0; drawEdges(moving.n.id); } });
+}
+function endMove(){ if(moving&&moving.frame) cancelAnimationFrame(moving.frame); moving=null;
+  window.removeEventListener('pointermove',onMove); window.removeEventListener('pointerup',endMove); drawEdges(); }
+
+/* ---------- interactions: create edge ---------- */
+let linking=null, tempPath=null;
+function startEdge(e,n){
+  e.preventDefault(); e.stopPropagation();
+  linking={from:n};
+  tempPath=document.createElementNS('http://www.w3.org/2000/svg','path');
+  tempPath.setAttribute('class','temp'); svg.appendChild(tempPath);
+  window.addEventListener('pointermove',onLink);
+  window.addEventListener('pointerup',endLink);
+}
+function onLink(e){
+  const r=canvas.getBoundingClientRect();
+  const a=portXY(linking.from.id,'out'); const b={x:e.clientX-r.left,y:e.clientY-r.top};
+  tempPath.setAttribute('d',edgePath(a,b));
+}
+function endLink(e){
+  window.removeEventListener('pointermove',onLink); window.removeEventListener('pointerup',endLink);
+  if(tempPath){tempPath.remove();tempPath=null;}
+  const target=document.elementFromPoint(e.clientX,e.clientY);
+  const card=target&&target.closest('.node');
+  if(card){
+    const to=nodeById(card.id), from=linking.from;
+    if(to&&to.id!==from.id){
+      const key=from.type+'|'+to.type;
+      if(!EDGE_OK[key]){ toast('Cannot connect '+TYPES[from.type].label+' → '+TYPES[to.type].label); }
+      else if(state.edges.some(x=>x.from===from.id&&x.to===to.id)){ toast('Already connected'); }
+      else { state.edges.push({from:from.id,to:to.id}); drawEdges(); }
+    }
+  }
+  linking=null;
+}
+
+/* ---------- abbreviation glossary (from Yacraf-calculations.md) ---------- */
+const GLOSSARY={TC:'Threat Capability',AtAS:'Accessibility to Attack Surface',WoO:'Window of Opportunity',
+  PEoA:'Perceived Ease of Attack',PBoS:'Perceived Benefit of Success',RT:'Risk Tolerance',AtR:'Ability to Repudiate',
+  PD:'Perceived Deterrence',CfCD:'Concern for Collateral Damage',ES:'Effort Spent',LD:'Local Difficulty',GD:'Global Difficulty',
+  PoC:'Probability of Contact',PoA:'Probability of Action',TEP:'Threat Event Probability',PoS:'Probability of Success',
+  LM:'Loss Magnitude',LP:'Loss Probability',LR:'Loss Risk',AR:'Actor Risk',DMI:'Defense Mechanism Impact',DMC:'Defense Mechanism Cost',
+  P5:'5th percentile',P50:'median (50th percentile)',P95:'95th percentile'};
+function expand(k){ return k.split(' ').map(w=>GLOSSARY[w]?GLOSSARY[w]+' ('+w+')':w).join(', '); }
+
+/* ---------- inspector ---------- */
+function field(label,key,n,opts){
+  const v=n.f[key];
+  if(opts&&opts.select){
+    return `<label>${label}</label><select data-k="${key}">`+
+      opts.select.map(o=>`<option ${o===v?'selected':''}>${o}</option>`).join('')+`</select>`;
+  }
+  if(opts&&opts.check){
+    return `<label>${label}</label><select data-k="${key}"><option value="true" ${v?'selected':''}>Yes</option><option value="false" ${!v?'selected':''}>No</option></select>`;
+  }
+  return `<label>${label}</label><input data-k="${key}" value="${v==null?'':String(v).replace(/"/g,'&quot;')}">`;
+}
+function renderInspector(){
+  const n=nodeById(selected);
+  $('#app').classList.toggle('no-selection',!n);
+  if(!n){ insp.innerHTML=''; return; }
+  const col={attacker:'var(--attacker)',abuse:'var(--abuse)',event:'var(--event)',defense:'var(--defense)',loss:'var(--loss)',actor:'var(--actor)'}[n.type];
+  let h=`<span class="type-chip" style="background:${col}">${TYPES[n.type].label}</span>`;
+  h+=field('Name','name',n);
+  if(n.f.view||n.f.note) h+=`<p class="hint">${n.f.view?'Imported from System View <b>'+esc(n.f.view)+'</b>. ':''}${n.f.note?'Type in the tool: '+esc(n.f.note):''}</p>`;
+  if(n.type==='attacker'){
+    h+='<div class="grid2">'+field('Skill (0–10)','skill',n)+field('Resources','resources',n)+'</div>';
+    h+=field('Sponsorship (0–10)','sponsorship',n);
+    h+='<p class="hint">Threat Capability (TC) = (Skill + Resources + Sponsorship) / 3. Connect this attacker into an abuse case; it supplies the Accessibility to Attack Surface (AtAS) value when "Inherit Accessibility to Attack Surface" is Yes.</p>';
+  }
+  if(n.type==='abuse'){
+    h+=field('Inherit Accessibility to Attack Surface (AtAS) from the attacker\'s Threat Capability (TC)','useTC',n,{check:1});
+    h+=field('Accessibility to Attack Surface (AtAS), 0–10, used if not inherited','atas',n);
+    h+=field('Window of Opportunity (WoO), 0–10','woo',n);
+    h+=field('Perceived Ease of Attack (PEoA), 0–10','peoa',n);
+    h+=field('Perceived Benefit of Success (PBoS), 0–10','pbos',n);
+    h+=field('Risk Tolerance (RT), 0–10','rt',n);
+    h+=field('Ability to Repudiate (AtR), 0–10','atr',n);
+    h+=field('Perceived Deterrence (PD), 0–10','pd',n);
+    h+=field('Concern for Collateral Damage (CfCD), 0–10','cfcd',n);
+    h+=field('Effort Spent (ES) by the attacker, days, distribution','effort',n);
+    h+='<p class="hint">Probability of Contact (PoC) = 0.1·(Accessibility to Attack Surface + Window of Opportunity)/2. Probability of Action (PoA) averages the six action factors; Perceived Deterrence and Concern for Collateral Damage are reversed as 10−x; Ability to Repudiate counts as entered. Threat Event Probability (TEP) = Probability of Contact · Probability of Action. Connect this abuse case to its <b>terminal attack event</b> (for the Probability of Success, PoS) and to a <b>loss event</b>.</p>';
+  }
+  if(n.type==='event'){
+    h+=field('Gate','gate',n,{select:['ROOT','OR','AND']});
+    h+=field('Local Difficulty (LD), days, distribution','ld',n);
+    h+='<p class="hint">Global Difficulty (GD) = cheapest complete plan reaching this event. OR gate = easiest incoming branch; AND gate = all incoming branches (shared steps counted once). Incoming edges come from predecessor attack events and defenses.</p>';
+  }
+  if(n.type==='defense'){
+    h+=field('Defense Mechanism Impact (DMI): difficulty added (distribution)','dmi',n);
+    h+=field('Defense Mechanism Cost (DMC): annual cost','dmc',n);
+    h+='<p class="hint">Connect a defense into an attack event; its Defense Mechanism Impact is added to that event\'s attack plan. Defense Mechanism Cost is informational only (not added to difficulty).</p>';
+  }
+  if(n.type==='loss'){
+    h+=field('Loss Magnitude (LM), distribution','lm',n);
+    h+='<p class="hint">Loss Probability (LP) = 1 − Π(1 − Threat Event Probability · Probability of Success) over the connected abuse cases (independent union). Loss Risk (LR) = Loss Magnitude · Loss Probability. Connect abuse cases into this loss, and this loss into an actor.</p>';
+  }
+  if(n.type==='actor'){
+    h+='<p class="hint">Actor Risk (AR) = Σ Loss Risk (LR) over the loss events connected into this actor.</p>';
+  }
+  // outputs
+  const r=n.result;
+  if(r){
+    h+='<div class="out">';
+    const o=(k,v)=>`<div class="row"><span>${k}</span><b>${v}</b></div>`;
+    if(n.type==='attacker') h+=o('Threat Capability (TC)',fmt(r.TC));
+    if(n.type==='abuse'){ h+=o('Accessibility to Attack Surface (AtAS) used',fmt(r.atas))+o('Probability of Contact (PoC)',fmt(r.PoC))+o('Probability of Action (PoA)',fmt(r.PoA))+o('Threat Event Probability (TEP)',fmt(r.TEP))+o('Probability of Success (PoS) at the terminal attack event',r.PoS==null?'connect a terminal event':fmt(r.PoS)); }
+    if(n.type==='event') h+=o('Global Difficulty (GD), 5th percentile (P5)',fmt(r.GD5))+o('Global Difficulty (GD), median (P50)',fmt(r.GD50))+o('Global Difficulty (GD), 95th percentile (P95)',fmt(r.GD95));
+    if(n.type==='defense') h+=o('Defense Mechanism Impact (DMI), median (P50)',fmt(r.DMI50))+o('Defense Mechanism Cost (DMC)',fmt(r.DMC));
+    if(n.type==='loss'){ h+=o('Loss Probability (LP)',fmt(r.LP))+o('Loss Risk (LR), 5th percentile (P5)',fmt(r.LR5))+o('Loss Risk (LR), median (P50)',fmt(r.LR50))+o('Loss Risk (LR), 95th percentile (P95)',fmt(r.LR95));
+       if(r.detail&&r.detail.length){ h+='<div class="row" style="margin-top:6px"><span class="muted">contributing abuse cases</span></div>';
+         r.detail.forEach(d=>h+=`<div class="row"><span>${d.name}</span><b>Threat Event Probability ${fmt(d.TEP)} · Probability of Success ${d.PoS==null?'–':fmt(d.PoS)} → ${fmt(d.pj)}</b></div>`); } }
+    if(n.type==='actor') h+=o('Actor Risk (AR), 5th percentile (P5)',fmt(r.AR5))+o('Actor Risk (AR), median (P50)',fmt(r.AR50))+o('Actor Risk (AR), 95th percentile (P95)',fmt(r.AR95));
+    h+='</div>';
+  } else {
+    h+='<p class="hint" style="margin-top:14px">Press <b>▶ Calculate</b> to compute values.</p>';
+  }
+  insp.innerHTML=h;
+  insp.querySelectorAll('[data-k]').forEach(inp=>{
+    inp.addEventListener('change',()=>{
+      let v=inp.value;
+      if(inp.dataset.k==='useTC') v=(v==='true');
+      n.f[inp.dataset.k]=v;
+      renderNode(n);
+      if(inp.dataset.k==='name') drawEdges();
+    });
+  });
+}
+
+/* ============================================================================
+   Palette drag-and-drop  (HTML5 DnD onto the canvas)
+   ========================================================================== */
+document.querySelectorAll('.pal-item').forEach(it=>{
+  it.addEventListener('dragstart',e=>{ e.dataTransfer.setData('type',it.dataset.type); e.dataTransfer.effectAllowed='copy'; });
+});
+const wrap=$('#canvasWrap');
+
+/* Pan: hold the mouse button on empty canvas and drag to move the view.
+   A click on empty canvas without dragging deselects the selected block. */
+let panning=null;
+wrap.addEventListener('pointerdown',e=>{
+  if(e.button!==0) return;
+  if(!(e.target===wrap||e.target===canvas||e.target===svg)) return;   // blocks, ports and arrows keep their own actions
+  e.preventDefault();
+  panning={x:e.clientX,y:e.clientY,left:wrap.scrollLeft,top:wrap.scrollTop,moved:false,id:e.pointerId};
+  wrap.setPointerCapture(e.pointerId); wrap.classList.add('panning');
+});
+wrap.addEventListener('pointermove',e=>{
+  if(!panning) return;
+  const dx=e.clientX-panning.x, dy=e.clientY-panning.y;
+  if(Math.abs(dx)+Math.abs(dy)>3) panning.moved=true;
+  wrap.scrollLeft=panning.left-dx; wrap.scrollTop=panning.top-dy;
+});
+const endPan=e=>{
+  if(!panning) return;
+  if(!panning.moved && selected) select(null);
+  try{ wrap.releasePointerCapture(panning.id); }catch(err){}
+  panning=null; wrap.classList.remove('panning');
+};
+wrap.addEventListener('pointerup',endPan); wrap.addEventListener('pointercancel',endPan);
+wrap.addEventListener('dragover',e=>{e.preventDefault();e.dataTransfer.dropEffect='copy';});
+wrap.addEventListener('drop',e=>{
+  e.preventDefault();
+  const type=e.dataTransfer.getData('type'); if(!type)return;
+  const r=canvas.getBoundingClientRect();
+  addNode(type, Math.max(0,e.clientX-r.left-98), Math.max(0,e.clientY-r.top-18));
+  drawEdges();
+});
+
+/* ============================================================================
+   Toolbar
+   ========================================================================== */
+$('#btnCalc').addEventListener('click',calculate);
+$('#btnClear').addEventListener('click',()=>{ if(!confirm('Clear the whole canvas?'))return;
+  state={nodes:[],edges:[],seq:1,source_save:null}; selected=null; canvas.querySelectorAll('.node').forEach(e=>e.remove()); drawEdges(); renderInspector(); });
+$('#btnSave').addEventListener('click',()=>{
+  const data=JSON.stringify(modelForExport(),null,2);
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([data],{type:'application/json'}));
+  a.download='yacraf-model.json'; a.click(); toast('Model saved');
+});
+$('#fileLoad').addEventListener('change',e=>{
+  const f=e.target.files[0]; if(!f)return; const rd=new FileReader();
+  rd.onload=()=>{ try{ const data=JSON.parse(rd.result); loadModel(data); if(data.results) applyResults(data.results); toast('Model loaded'+(data.results?' with its results':'')); }catch(err){ toast('Invalid file'); } };
+  rd.readAsText(f); e.target.value='';
+});
+function loadModel(data){
+  canvas.querySelectorAll('.node').forEach(el=>el.remove());
+  state={nodes:(data.nodes||[]).map(n=>({...n,result:null})), edges:data.edges||[], seq:data.seq|| (data.nodes?data.nodes.length+1:1), source_save:data.source_save||null};
+  selected=null; state.nodes.forEach(renderNode); fitCanvas(); drawEdges(); renderInspector();
+}
+$('#btnExample').addEventListener('click',loadExample);
+
+/* keyboard: delete selected node */
+window.addEventListener('keydown',e=>{
+  if((e.key==='Delete'||e.key==='Backspace') && selected && document.activeElement.tagName!=='INPUT' && document.activeElement.tagName!=='SELECT'){
+    removeNode(selected);
+  }
+});
+
+function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(t._t); t._t=setTimeout(()=>t.classList.remove('show'),1900); }
+
+/* ============================================================================
+   Example model — a generic ransomware abuse case (edit all values freely)
+   ========================================================================== */
+function loadExample(){
+  const m={seq:1,nodes:[],edges:[]};
+  const add=(type,x,y,f)=>{const id='n'+(m.seq++);m.nodes.push({id,type,x,y,f:{...defaults(type),...f}});return id;};
+  const att = add('attacker',60,70,{name:'Ransomware affiliate',skill:7,resources:6,sponsorship:5});
+  const ac  = add('abuse',60,260,{name:'Identity takeover + ransomware',useTC:true,woo:6,peoa:6,pbos:8,rt:8,atr:3,pd:3,cfcd:2,effort:'15 / 30 / 60'});
+  const e1  = add('event',340,60,{name:'S1 Phish cloud admin',gate:'ROOT',ld:'3 / 6 / 12'});
+  const e2  = add('event',340,190,{name:'S2 AD → Entra Connect',gate:'ROOT',ld:'4 / 8 / 15'});
+  const e3  = add('event',340,320,{name:'S3 Forgotten IAM key',gate:'ROOT',ld:'2 / 5 / 10'});
+  const e4  = add('event',610,190,{name:'S4 Reach mgmt plane',gate:'OR',ld:'0.5 / 1 / 2'});
+  const e5  = add('event',860,190,{name:'S5 Encrypt + purge backups',gate:'AND',ld:'3 / 6 / 10'});
+  const def = add('defense',610,360,{name:'PIM / Tier-0 + MUA backups',dmi:'8 / 14 / 22',dmc:'1.7'});
+  const loss= add('loss',1120,190,{name:'Billing-system outage loss',lm:'triangular / 25 / 70 / 180'});
+  const actor=add('actor',1120,360,{name:'Example organisation'});
+  const E=(a,b)=>m.edges.push({from:a,to:b});
+  E(att,ac); E(e1,e4); E(e2,e4); E(e3,e4); E(e4,e5); E(def,e5); E(ac,e5); E(ac,loss); E(loss,actor);
+  loadModel(m); setTimeout(calculate,60);
+  toast('Example loaded — edit any value, then Calculate');
+}
+
+/* ============================================================================
+   Local service: Python calculator engine, project import
+   When this page is opened through server/server.py (http://127.0.0.1:8765/),
+   Calculate uses the YACRAF Calculator Tool's Python engine and Import project
+   lists the tool's saves. Opened as a file, it calculates in the browser.
+   ========================================================================== */
+let serverAvailable=false;
+function sampleCount(){ return Math.max(200, Math.min(200000, parseInt($('#samples').value)||10000)); }
+function esc(t){ return String(t==null?'':t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function modelForExport(){
+  const m={format:'yacraf-modeler/1',nodes:state.nodes.map(({id,type,x,y,f})=>({id,type,x,y,f})),edges:state.edges,seq:state.seq};
+  if(state.source_save) m.source_save=state.source_save;
+  return m;
+}
+function fitCanvas(){
+  let w=3000,h=2000;
+  for(const n of state.nodes){ w=Math.max(w,n.x+500); h=Math.max(h,n.y+400); }
+  canvas.style.width=w+'px'; canvas.style.height=h+'px'; svg.style.width=w+'px'; svg.style.height=h+'px';
+}
+async function api(path,body){
+  const r=await fetch(path, body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});
+  const data=await r.json().catch(()=>({error:'The service sent an unreadable reply'}));
+  if(!r.ok) throw new Error(data.error||('HTTP '+r.status));
+  return data;
+}
+function applyResults(results){
+  for(const n of state.nodes) n.result=(results&&results[n.id])||null;
+  renderAllNodeBodies(); if(selected) renderInspector();
+}
+function showWarnings(title,warnings){
+  if(!warnings||!warnings.length) return;
+  openModal(`<span class="close" onclick="closeModal()">×</span><h2>${esc(title)}</h2>
+    <p>The calculator tool reported ${warnings.length} note${warnings.length>1?'s':''}:</p>
+    <pre>${warnings.map(w=>'• '+esc(w)).join('\n')}</pre>`);
+}
+async function calculate(){
+  if(!serverAvailable) return calculateInBrowser();
+  if(!state.nodes.length){ toast('Add some blocks first'); return; }
+  const btn=$('#btnCalc'); btn.disabled=true; btn.textContent='Calculating…';
+  try{
+    const data=await api('/api/calculate',{model:modelForExport(),samples:sampleCount()});
+    applyResults(data.results);
+    toast('Calculated by the YACRAF Calculator Tool with '+data.samples.toLocaleString()+' samples');
+    showWarnings('Calculation notes',data.warnings);
+  }catch(err){
+    toast('The Python engine failed ('+err.message+'); calculated in the browser instead');
+    calculateInBrowser();
+  }finally{ btn.disabled=false; btn.textContent='▶ Calculate'; }
+}
+function openModal(html){ $('#modalBox').innerHTML=html; $('#modal').classList.add('show'); }
+function closeModal(){ $('#modal').classList.remove('show'); }
+$('#modal').addEventListener('click',e=>{ if(e.target.id==='modal') closeModal(); });
+window.addEventListener('keydown',e=>{ if(e.key==='Escape') closeModal(); });
+
+async function openImport(){
+  if(!serverAvailable){
+    openModal(`<span class="close" onclick="closeModal()">×</span><h2>Import project</h2>
+      <p>Importing reads the YACRAF Calculator Tool's save files, which needs the local service.
+      Start it in a terminal from the repository folder:</p>
+      <pre>YACRAF-Calculator-Tool/.venv/bin/python YACRAF-Modeler/server/server.py</pre>
+      <p>Then open <b>http://127.0.0.1:8765/</b> instead of this file.</p>`);
+    return;
+  }
+  openModal('<h2>Import project</h2><p>Loading the list of saves…</p>');
+  try{
+    const {saves}=await api('/api/saves');
+    const row=s=>`<div class="save" data-save="${esc(s.name)}"><span><b>${esc(s.name)}</b><br>
+      <small>${s.system_views.length} System View${s.system_views.length===1?'':'s'}: ${esc(s.system_views.join(', ')||'none')}</small></span><span>Import ›</span></div>`;
+    const main=saves.filter(s=>!s.is_backup), backups=saves.filter(s=>s.is_backup);
+    openModal(`<span class="close" onclick="closeModal()">×</span><h2>Import project</h2>
+      <p>Pick a project saved in the YACRAF Calculator Tool. Linked copies across its System Views become one block,
+      and the results are calculated by the tool. Your current canvas is replaced; Save it first if you need it.</p>
+      ${main.map(row).join('')}
+      ${backups.length?`<details><summary>Backups (${backups.length})</summary>${backups.map(row).join('')}</details>`:''}`);
+    $('#modalBox').querySelectorAll('.save').forEach(el=>el.addEventListener('click',()=>importSave(el.dataset.save)));
+  }catch(err){ openModal(`<span class="close" onclick="closeModal()">×</span><h2>Import project</h2><p>Could not list saves: ${esc(err.message)}</p>`); }
+}
+async function importSave(name){
+  openModal(`<h2>Importing ${esc(name)}…</h2><p>The calculator tool is loading and calculating the project.</p>`);
+  try{
+    const data=await api('/api/saves/'+encodeURIComponent(name)+'/import?samples='+sampleCount());
+    loadModel(data.model); applyResults(data.results); closeModal();
+    toast('Imported '+name+': '+data.model.nodes.length+' blocks, '+data.model.edges.length+' connections');
+    showWarnings('Import notes for '+name,data.warnings);
+  }catch(err){ openModal(`<span class="close" onclick="closeModal()">×</span><h2>Import failed</h2><p>${esc(err.message)}</p>`); }
+}
+$('#btnImport').addEventListener('click',openImport);
+
+async function detectServer(){
+  if(!location.protocol.startsWith('http')) return;
+  try{
+    const h=await api('/api/health');
+    if(h.ok){ serverAvailable=true; const e=$('#engine'); e.textContent='Engine: YACRAF Calculator Tool (Python)'; e.classList.add('py'); }
+  }catch(err){ /* opened from a plain web server without the API: stay in browser mode */ }
+}
+
+/* ============================================================================
+   Export: PDF report (a cover page, then one page per abuse case) or the whole
+   project as JSON. The PDF is written here, without libraries, so it works offline.
+   ========================================================================== */
+const FULL={TC:'Threat Capability (TC)',AtAS:'Accessibility to Attack Surface (AtAS)',WoO:'Window of Opportunity (WoO)',
+  PEoA:'Perceived Ease of Attack (PEoA)',PBoS:'Perceived Benefit of Success (PBoS)',RT:'Risk Tolerance (RT)',
+  AtR:'Ability to Repudiate (AtR)',PD:'Perceived Deterrence (PD)',CfCD:'Concern for Collateral Damage (CfCD)',
+  ES:'Effort Spent (ES)',PoC:'Probability of Contact (PoC)',PoA:'Probability of Action (PoA)',
+  TEP:'Threat Event Probability (TEP)',PoS:'Probability of Success (PoS)'};
+
+function projectTitle(){ return state.source_save || 'YACRAF model'; }
+function safeFileName(t){ return String(t).replace(/[^A-Za-z0-9 _.-]+/g,'').trim().replace(/\s+/g,'_') || 'yacraf'; }
+function download(name,blob){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name;
+  document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },1000); }
+
+function openExport(){
+  if(!state.nodes.length){ toast('Nothing to export yet'); return; }
+  const abuseCount=state.nodes.filter(n=>n.type==='abuse').length;
+  openModal(`<span class="close" onclick="closeModal()">×</span><h2>Export</h2>
+    <p>Choose what to export.</p>
+    <label class="save" style="cursor:pointer"><span><input type="radio" name="exfmt" value="pdf" checked>
+      <b>PDF report</b><br><small>A cover page with the project summary, then each abuse case (${abuseCount}) on its own page:
+      its diagram (attacker, attack tree, defenses, loss events, actors) and all its values.</small></span></label>
+    <label class="save" style="cursor:pointer"><span><input type="radio" name="exfmt" value="json">
+      <b>JSON project file</b><br><small>The entire project: every block, connection and value, plus the calculated results.
+      Open it again with <b>Load</b>.</small></span></label>
+    <p style="margin-top:12px">Project name<br><input id="exName" value="${esc(projectTitle())}"
+      style="width:100%;font:inherit;padding:6px 7px;border:1px solid var(--line);border-radius:7px"></p>
+    <div style="text-align:right;margin-top:10px"><button class="primary" id="exGo"
+      style="font:inherit;padding:7px 14px;border-radius:7px;border:0;background:var(--accent);color:#fff;cursor:pointer">Export</button></div>`);
+  $('#exGo').addEventListener('click',async()=>{
+    const fmt=document.querySelector('input[name=exfmt]:checked').value, name=$('#exName').value.trim()||projectTitle();
+    closeModal();
+    if(fmt==='json') exportJSON(name); else await exportPDF(name);
+  });
+}
+$('#btnExport').addEventListener('click',openExport);
+
+function exportJSON(name){
+  const data={...modelForExport(), project_name:name, exported_at:new Date().toISOString(),
+    engine:serverAvailable?'YACRAF Calculator Tool (Python)':'browser', samples:sampleCount(),
+    results:Object.fromEntries(state.nodes.filter(n=>n.result).map(n=>[n.id,n.result]))};
+  download(safeFileName(name)+'.json',new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+  toast('Exported the project as JSON');
+}
+
+/* ---------- a small PDF writer (A4 landscape, Helvetica, vector drawing) ---------- */
+const HELV=[278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,
+  278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,
+  944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,
+  278,556,500,722,500,500,500,334,260,334,584];
+const WINANSI={'€':128,'‚':130,'„':132,'…':133,'•':149,'–':150,'—':151,'‘':145,'’':146,'“':147,'”':148,'™':153};
+function pdfChars(t){ // text in WinAnsi bytes, with characters Helvetica lacks replaced
+  t=String(t==null?'':t).replace(/→/g,'->').replace(/←/g,'<-').replace(/−/g,'-').replace(/Π/g,'product').replace(/Σ/g,'sum').replace(/≥/g,'>=').replace(/≤/g,'<=');
+  let out=''; for(const ch of t){ const c=ch.codePointAt(0);
+    if(c>=32&&c<127) out+=ch; else if(WINANSI[ch]) out+=String.fromCharCode(WINANSI[ch]);
+    else if(c>=160&&c<=255) out+=String.fromCharCode(c); else if(c===10||c===9) out+=' '; else out+='?'; }
+  return out;
+}
+function textWidth(t,size,bold){ let w=0; for(const ch of pdfChars(t)){ const c=ch.charCodeAt(0);
+  w+=(c>=32&&c<127?HELV[c-32]:556)*(bold?1.06:1); } return w*size/1000; }
+function fitText(t,size,maxW,bold){ t=String(t==null?'':t); if(textWidth(t,size,bold)<=maxW) return t;
+  while(t.length>1&&textWidth(t+'…',size,bold)>maxW) t=t.slice(0,-1); return t+'…'; }
+function wrapText(t,size,maxW,bold){ const words=String(t).split(/\s+/), lines=[]; let cur='';
+  for(const w of words){ const tryLine=cur?cur+' '+w:w; if(textWidth(tryLine,size,bold)<=maxW||!cur) cur=tryLine; else { lines.push(cur); cur=w; } }
+  if(cur) lines.push(cur); return lines; }
+function rgb(hex){ const v=parseInt(hex.slice(1),16); return [(v>>16&255)/255,(v>>8&255)/255,(v&255)/255].map(x=>x.toFixed(3)).join(' '); }
+
+class PdfDoc{
+  constructor(){ this.W=842; this.H=595; this.pages=[]; }
+  addPage(){ this.ops=[]; this.pages.push(this.ops); return this; }
+  y(v){ return (this.H-v).toFixed(2); }
+  esc(t){ return pdfChars(t).replace(/\\/g,'\\\\').replace(/\(/g,'\\(').replace(/\)/g,'\\)'); }
+  text(x,y,t,size=9,{bold=false,color='#1f2a44',align='left'}={}){
+    const w=textWidth(t,size,bold), xx=align==='right'?x-w:align==='center'?x-w/2:x;
+    this.ops.push(`BT /${bold?'F2':'F1'} ${size} Tf ${rgb(color)} rg ${xx.toFixed(2)} ${this.y(y)} Td (${this.esc(t)}) Tj ET`); }
+  rect(x,y,w,h,{fill=null,stroke=null,lw=0.6,r=0}={}){
+    let path;
+    if(r>0){ const k=0.5523*r, X=x, Y=this.H-y-h, R=x+w, T=this.H-y;
+      path=`${X+r} ${Y} m ${R-r} ${Y} l ${R-r+k} ${Y} ${R} ${Y+r-k} ${R} ${Y+r} c ${R} ${T-r} l ${R} ${T-r+k} ${R-r+k} ${T} ${R-r} ${T} c `+
+           `${X+r} ${T} l ${X+r-k} ${T} ${X} ${T-r+k} ${X} ${T-r} c ${X} ${Y+r} l ${X} ${Y+r-k} ${X+r-k} ${Y} ${X+r} ${Y} c h`;
+    } else path=`${x.toFixed(2)} ${(this.H-y-h).toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re`;
+    const op=fill&&stroke?'B':fill?'f':'S';
+    this.ops.push(`q ${lw} w ${fill?rgb(fill)+' rg ':''}${stroke?rgb(stroke)+' RG ':''}${path} ${op} Q`); }
+  // a rectangle whose top corners only are rounded (block headers)
+  topRounded(x,y,w,h,r,fill){ const k=0.5523*r, X=x, B=this.H-y-h, R=x+w, T=this.H-y;
+    this.ops.push(`q ${rgb(fill)} rg ${X} ${B} m ${R} ${B} l ${R} ${T-r} l ${R} ${T-r+k} ${R-r+k} ${T} ${R-r} ${T} c ${X+r} ${T} l ${X+r-k} ${T} ${X} ${T-r+k} ${X} ${T-r} c h f Q`); }
+  polyline(pts,{color='#8893ab',lw=0.9}={}){ if(pts.length<2)return;
+    this.ops.push(`q ${lw} w 1 J 1 j ${rgb(color)} RG ${pts.map((p,i)=>`${p.x.toFixed(2)} ${this.y(p.y)} ${i?'l':'m'}`).join(' ')} S Q`); }
+  arrowHead(tip,from,size,color='#8893ab'){
+    const dx=tip.x-from.x, dy=tip.y-from.y, L=Math.hypot(dx,dy)||1, ux=dx/L, uy=dy/L;
+    const bx=tip.x-ux*size, by=tip.y-uy*size, px=-uy*size*0.45, py=ux*size*0.45;
+    this.ops.push(`q ${rgb(color)} rg ${tip.x.toFixed(2)} ${this.y(tip.y)} m ${(bx+px).toFixed(2)} ${this.y(by+py)} l ${(bx-px).toFixed(2)} ${this.y(by-py)} l h f Q`); }
+  line(x1,y1,x2,y2,{color='#d6dbe6',lw=0.5}={}){ this.ops.push(`q ${lw} w ${rgb(color)} RG ${x1} ${this.y(y1)} m ${x2} ${this.y(y2)} l S Q`); }
+  toBlob(){
+    const objs=[]; const add=s=>{ objs.push(s); return objs.length; };
+    const catalog=add(null), pagesObj=add(null);
+    const f1=add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+    const f2=add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+    const kids=[];
+    for(const ops of this.pages){ const body=ops.join('\n');
+      const c=add(`<< /Length ${body.length} >>\nstream\n${body}\nendstream`);
+      kids.push(add(`<< /Type /Page /Parent ${pagesObj} 0 R /MediaBox [0 0 ${this.W} ${this.H}] /Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >> >> /Contents ${c} 0 R >>`)); }
+    objs[catalog-1]=`<< /Type /Catalog /Pages ${pagesObj} 0 R >>`;
+    objs[pagesObj-1]=`<< /Type /Pages /Kids [${kids.map(k=>k+' 0 R').join(' ')}] /Count ${kids.length} >>`;
+    let out='%PDF-1.4\n%\xE2\xE3\xCF\xD3\n'; const offs=[];
+    objs.forEach((o,i)=>{ offs.push(out.length); out+=`${i+1} 0 obj\n${o}\nendobj\n`; });
+    const xref=out.length;
+    out+=`xref\n0 ${objs.length+1}\n0000000000 65535 f \n`+offs.map(o=>String(o).padStart(10,'0')+' 00000 n \n').join('');
+    out+=`trailer\n<< /Size ${objs.length+1} /Root ${catalog} 0 R >>\nstartxref\n${xref}\n%%EOF`;
+    const bytes=new Uint8Array(out.length); for(let i=0;i<out.length;i++) bytes[i]=out.charCodeAt(i)&255;
+    return new Blob([bytes],{type:'application/pdf'});
+  }
+}
+
+const TYPE_COLOR={attacker:'#b4453c',abuse:'#c77d1a',event:'#4a73c4',defense:'#2e8b57',loss:'#9d4edd',actor:'#0f766e'};
+const TYPE_NAME={attacker:'Attacker',abuse:'Abuse case',event:'Attack event',defense:'Defense',loss:'Loss event',actor:'Actor'};
+const f2=x=>x==null||isNaN(x)?'–':(x!==0&&Math.abs(x)<0.01?Number(x.toPrecision(2)).toString():fmt(x));
+const distText=t=>String(t==null?'':t).replace(/\s*\/\s*/g,'/').replace(/^([a-z]+)\//i,'$1 ');
+function blockRows(n){ const r=n.result||{};
+  switch(n.type){
+    case 'attacker': return [['Threat Capability',f2(r.TC)]];
+    case 'abuse': return [['Contact (PoC)',f2(r.PoC)],['Action (PoA)',f2(r.PoA)],['Threat event (TEP)',f2(r.TEP)],['Success (PoS)',f2(r.PoS)]];
+    case 'event': return [['Gate',n.f.gate||'OR'],['Global Difficulty, median',f2(r.GD50)]];
+    case 'defense': return [['Impact (DMI), median',f2(r.DMI50)]];
+    case 'loss': return [['Loss Probability',f2(r.LP)],['Loss Risk, median',f2(r.LR50)]];
+    case 'actor': return [['Actor Risk, median',f2(r.AR50)]];
+  } return []; }
+
+/* The part of the model that belongs to one abuse case. */
+function abuseSubgraph(ac){
+  const into=id=>state.edges.filter(e=>e.to===id).map(e=>nodeById(e.from)).filter(Boolean);
+  const outOf=id=>state.edges.filter(e=>e.from===id).map(e=>nodeById(e.to)).filter(Boolean);
+  const attackers=into(ac.id).filter(n=>n.type==='attacker');
+  const terminal=outOf(ac.id).find(n=>n.type==='event')||null;
+  const events=[]; const stack=terminal?[terminal]:[];
+  while(stack.length){ const n=stack.pop(); if(events.includes(n))continue; events.push(n); into(n.id).filter(x=>x.type==='event').forEach(x=>stack.push(x)); }
+  const defenses=[]; for(const ev of events) for(const d of into(ev.id).filter(x=>x.type==='defense')) if(!defenses.includes(d)) defenses.push(d);
+  const losses=outOf(ac.id).filter(n=>n.type==='loss');
+  const actors=[]; for(const l of losses) for(const a of outOf(l.id).filter(x=>x.type==='actor')) if(!actors.includes(a)) actors.push(a);
+  const nodes=[...attackers,ac,...events,...defenses,...losses,...actors];
+  const ids=new Set(nodes.map(n=>n.id));
+  const edges=state.edges.filter(e=>ids.has(e.from)&&ids.has(e.to));
+  return {ac,attackers,terminal,events,defenses,losses,actors,nodes,edges};
+}
+
+/* Lay out one abuse case left to right and route its connections with the canvas router. */
+function layoutSubgraph(g){
+  const BW=176, COL=236, GAP=24, HEAD=24, ROWH=16;   // a 60-unit gap leaves the router room between columns
+  const h=n=>HEAD+8+blockRows(n).length*ROWH;
+  const depth={}; const evIds=new Set(g.events.map(n=>n.id));
+  const dep=(n,seen=new Set())=>{ if(depth[n.id]!=null)return depth[n.id]; if(seen.has(n.id))return 0; seen.add(n.id);
+    const preds=state.edges.filter(e=>e.to===n.id&&evIds.has(e.from)).map(e=>nodeById(e.from));
+    return depth[n.id]=preds.length?1+Math.max(...preds.map(p=>dep(p,seen))):0; };
+  g.events.forEach(n=>dep(n));
+  const maxD=g.events.length?Math.max(...g.events.map(n=>depth[n.id])):-1;
+  const colY={}, boxes={};
+  const put=(n,col)=>{ const y=colY[col]||0; boxes[n.id]={x:20+col*COL,y:20+y,w:BW,h:h(n)}; colY[col]=y+h(n)+GAP; };
+  g.attackers.forEach(n=>put(n,0)); put(g.ac,1);
+  [...g.events].sort((a,b)=>depth[a.id]-depth[b.id]||state.nodes.indexOf(a)-state.nodes.indexOf(b)).forEach(n=>put(n,2+depth[n.id]));
+  const evBottom=Math.max(0,...Object.values(colY));
+  g.defenses.forEach((d,i)=>{ const tgt=state.edges.find(e=>e.from===d.id&&evIds.has(e.to)); const col=tgt?2+depth[tgt.to]:2;
+    colY[col]=Math.max(colY[col]||0,evBottom); put(d,col); });
+  g.losses.forEach(n=>put(n,3+Math.max(maxD,-1)));
+  g.actors.forEach(n=>put(n,4+Math.max(maxD,-1)));
+  let W=0,H=0; for(const id in boxes){ const b=boxes[id]; W=Math.max(W,b.x+b.w+40); H=Math.max(H,b.y+b.h+40); }
+  // route on the same grid router the canvas uses
+  buildGrid(boxes,W,H);
+  const ends=portLayout(boxes,g.edges);
+  const len=e=>Math.abs(boxes[e.to].x-boxes[e.from].x)+Math.abs(boxes[e.to].y-boxes[e.from].y);
+  const paths={};
+  for(const e of [...g.edges].sort((p,q)=>len(p)-len(q))){ const r=routeEdge(e,ends); paths[edgeKey(e)]=r?r.pts:null; markUsed(r); }
+  return {boxes,paths,W,H};
+}
+
+function drawDiagram(doc,g,area){
+  const {boxes,paths,W,H}=layoutSubgraph(g);
+  const s=Math.min(area.w/W,area.h/H,1.0);
+  const ox=area.x+(area.w-W*s)/2, oy=area.y;
+  const T=p=>({x:ox+p.x*s,y:oy+p.y*s});
+  for(const e of g.edges){ const pts=paths[edgeKey(e)]; if(!pts)continue; const q=pts.map(T);
+    doc.polyline(q,{lw:Math.max(0.5,0.9*s)}); doc.arrowHead(q[q.length-1],q[q.length-2],Math.max(3,6*s)); }
+  for(const n of g.nodes){ const b=boxes[n.id]; const x=ox+b.x*s, y=oy+b.y*s, w=b.w*s, hh=b.h*s, head=24*s;
+    doc.rect(x,y,w,hh,{fill:'#ffffff',stroke:'#d0d6e2',lw:0.6,r:5*s});
+    doc.topRounded(x,y,w,head,5*s,TYPE_COLOR[n.type]);
+    doc.text(x+6*s,y+head*0.7,fitText(n.f.name||TYPE_NAME[n.type],12*s,w-10*s,true),12*s,{bold:true,color:'#ffffff'});
+    blockRows(n).forEach(([k,v],i)=>{ const ry=y+head+(16*i+17)*s;
+      doc.text(x+6*s,ry,fitText(k,10.5*s,w-16*s-textWidth(v,10.5*s,true),false),10.5*s,{color:'#5b6475'});
+      doc.text(x+w-6*s,ry,v,10.5*s,{bold:true,color:'#1f2a44',align:'right'}); });
+  }
+  return H*s;
+}
+
+function drawTable(doc,x,y,w,title,head,rows,widths,{size=7.2,line=10,maxRows=99}={}){
+  doc.text(x,y,title,9,{bold:true}); y+=6;
+  const cols=widths.map(f=>f*w);
+  // a column is right-aligned when all its values are numbers (or empty)
+  const numeric=head.map((_,i)=>i>0&&rows.length>0&&rows.every(r=>/^[-–+0-9.,eE ]*$/.test(String(r[i]))));
+  const headLines=head.map((t,i)=>wrapText(t,size,cols[i]-5,true).slice(0,3));
+  const hh=line*Math.max(...headLines.map(l=>l.length))+3;
+  doc.rect(x,y,w,hh,{fill:'#eef2f9'});
+  let cx=x;
+  headLines.forEach((lines,i)=>{ lines.forEach((t,k)=>doc.text(numeric[i]?cx+cols[i]-3:cx+3,y+line*(k+1)-1.5,fitText(t,size,cols[i]-5,true),size,{bold:true,align:numeric[i]?'right':'left'})); cx+=cols[i]; });
+  y+=hh;
+  const shown=rows.slice(0,maxRows);
+  shown.forEach(r=>{ let cx=x; r.forEach((t,i)=>{ doc.text(numeric[i]?cx+cols[i]-3:cx+3,y+line-2.5,fitText(t,size,cols[i]-5,false),size,{align:numeric[i]?'right':'left'}); cx+=cols[i]; });
+    y+=line; doc.line(x,y,x+w,y); });
+  if(rows.length>maxRows){ doc.text(x+3,y+line-2.5,`… and ${rows.length-maxRows} more`,size,{color:'#6b7280'}); y+=line; }
+  return y+10;
+}
+
+function pageFrame(doc,title,subtitle,name,pageNo,pageCount){
+  doc.rect(0,0,doc.W,44,{fill:'#1f2a44'});
+  doc.text(20,20,fitText(title,15,doc.W-40,true),15,{bold:true,color:'#ffffff'});
+  doc.text(20,35,fitText(subtitle,8.5,doc.W-40,false),8.5,{color:'#c9d3ea'});
+  doc.text(20,doc.H-12,`${name} · YACRAF (Yet Another Cybersecurity Risk Assessment Framework) risk report`,7,{color:'#8893ab'});
+  doc.text(doc.W-20,doc.H-12,`Page ${pageNo} of ${pageCount}`,7,{color:'#8893ab',align:'right'});
+}
+
+async function exportPDF(name){
+  if(state.nodes.some(n=>!n.result)){ toast('Calculating before export…'); await calculate(); }
+  try{ buildPDF(name); }
+  catch(err){ console.error(err); toast('PDF export failed: '+err.message); }
+  finally{ drawEdges(); } // the PDF layouts borrow the router's grid; restore the canvas routes
+}
+function buildPDF(name){
+  const abuses=state.nodes.filter(n=>n.type==='abuse');
+  const doc=new PdfDoc(), total=1+abuses.length;
+  const engine=serverAvailable?'YACRAF Calculator Tool (Python engine)':'browser engine';
+  const when=new Date().toLocaleString();
+  // cover page
+  doc.addPage();
+  pageFrame(doc,`${name}: risk report`,`Exported ${when} · calculated by the ${engine} with ${sampleCount().toLocaleString()} Monte Carlo samples · ${abuses.length} abuse case${abuses.length===1?'':'s'}`,name,1,total);
+  let y=70; const L=20, Wd=doc.W-40;
+  const actors=state.nodes.filter(n=>n.type==='actor'), losses=state.nodes.filter(n=>n.type==='loss');
+  y=drawTable(doc,L,y,Wd*0.48,'Actors',['Actor','Actor Risk, 5th percentile','Actor Risk, median','Actor Risk, 95th percentile'],
+    actors.map(n=>[n.f.name,f2(n.result&&n.result.AR5),f2(n.result&&n.result.AR50),f2(n.result&&n.result.AR95)]),[0.4,0.2,0.2,0.2]);
+  let y2=drawTable(doc,L+Wd*0.52,70,Wd*0.48,'Loss events',['Loss event','Loss Probability','Loss Risk, median','Loss Magnitude, median'],
+    losses.map(n=>[n.f.name,f2(n.result&&n.result.LP),f2(n.result&&n.result.LR50),f2(n.result&&n.result.LM50)]),[0.46,0.18,0.18,0.18]);
+  y=Math.max(y,y2);
+  drawTable(doc,L,y,Wd,'Abuse cases (one page each)',['Abuse case','Attacker','Threat Event Probability (TEP)','Probability of Success (PoS)','Contribution (TEP × PoS)','Page'],
+    abuses.map((n,i)=>{ const g=abuseSubgraph(n), r=n.result||{};
+      return [n.f.name,g.attackers.map(a=>a.f.name).join(', ')||'–',f2(r.TEP),f2(r.PoS),r.TEP!=null&&r.PoS!=null?f2(r.TEP*r.PoS):'–',String(i+2)]; }),
+    [0.3,0.2,0.14,0.14,0.14,0.08],{maxRows:28});
+  // one page per abuse case
+  abuses.forEach((ac,i)=>{
+    const g=abuseSubgraph(ac), r=ac.result||{}, f=ac.f;
+    doc.addPage();
+    pageFrame(doc,`Abuse case ${i+1} of ${abuses.length}: ${f.name}`,
+      `Attacker: ${g.attackers.map(a=>a.f.name).join(', ')||'none'} · Terminal attack event: ${g.terminal?g.terminal.f.name:'none'} · Loss events: ${g.losses.map(l=>l.f.name).join(', ')||'none'}`,
+      name,i+2,total);
+    const used=drawDiagram(doc,g,{x:20,y:58,w:doc.W-40,h:285});
+    const top=Math.max(58+used+26,250), colW=(doc.W-60)/3;
+    // column 1: the abuse case's factors and results
+    const factors=[[FULL.AtAS,f.useTC&&g.attackers.length?f2(r.atas)+' (from attacker)':f2(+f.atas)],[FULL.WoO,f.woo],[FULL.PEoA,f.peoa],[FULL.PBoS,f.pbos],
+      [FULL.RT,f.rt],[FULL.AtR,f.atr],[FULL.PD,f.pd],[FULL.CfCD,f.cfcd],[FULL.ES+', days',distText(f.effort)],
+      [FULL.PoC,f2(r.PoC)],[FULL.PoA,f2(r.PoA)],[FULL.TEP,f2(r.TEP)],[FULL.PoS,f2(r.PoS)]];
+    if(g.attackers[0]) factors.unshift([FULL.TC+' of '+g.attackers[0].f.name,f2(g.attackers[0].result&&g.attackers[0].result.TC)]);
+    drawTable(doc,20,top,colW,'Abuse case values',['Factor or result','Value'],factors.map(([k,v])=>[k,String(v)]),[0.7,0.3],{maxRows:16});
+    // column 2: attack steps
+    const steps=[...g.events].map(n=>[n.f.name,n.f.gate||'OR',distText(n.f.ld),f2(n.result&&n.result.GD50)]);
+    drawTable(doc,30+colW,top,colW,'Attack steps',['Attack event','Gate','Local Difficulty, days','Global Difficulty, median'],steps,[0.44,0.1,0.25,0.21],{maxRows:16});
+    // column 3: defenses, loss events, actors
+    let yy=drawTable(doc,40+2*colW,top,colW,'Defenses',['Defense','Impact (DMI), median','Cost (DMC)'],
+      g.defenses.map(n=>[n.f.name,f2(n.result&&n.result.DMI50),String(n.f.dmc||'0')]),[0.56,0.24,0.2],{maxRows:6});
+    yy=drawTable(doc,40+2*colW,yy,colW,'Loss events',['Loss event','Loss Probability','Loss Risk, median'],
+      g.losses.map(n=>[n.f.name,f2(n.result&&n.result.LP),f2(n.result&&n.result.LR50)]),[0.56,0.22,0.22],{maxRows:4});
+    drawTable(doc,40+2*colW,yy,colW,'Actors',['Actor','Actor Risk, median'],
+      g.actors.map(n=>[n.f.name,f2(n.result&&n.result.AR50)]),[0.7,0.3],{maxRows:3});
+  });
+  download(safeFileName(name)+'.pdf',doc.toBlob());
+  toast(`Exported ${total} page${total===1?'':'s'} as PDF`);
+}
+
+
+/* start with the example so the tool is immediately explorable */
+detectServer().then(loadExample);
+</script>
+</body>
+</html>
