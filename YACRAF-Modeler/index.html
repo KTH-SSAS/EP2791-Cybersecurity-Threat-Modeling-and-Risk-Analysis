@@ -104,7 +104,7 @@
     <h1>YACRAF&nbsp;Modeler <span class="sub">drag-and-drop abuse-case risk calculator</span></h1>
     <div class="spacer"></div>
     <label style="font-size:12px;opacity:.85">samples
-      <input type="number" id="samples" value="10000" min="200" max="200000" step="1000" title="Monte Carlo sample count">
+      <input type="number" id="samples" value="10000" min="1000" max="200000" step="1000" title="Monte Carlo sample count">
     </label>
     <span class="engine" id="engine" title="Which calculation engine the Calculate button uses">Engine: browser</span>
     <button class="primary" id="btnCalc">▶ Calculate</button>
@@ -839,7 +839,7 @@ function loadExample(){
    lists the tool's saves. Opened as a file, it calculates in the browser.
    ========================================================================== */
 let serverAvailable=false;
-function sampleCount(){ return Math.max(200, Math.min(200000, parseInt($('#samples').value)||10000)); }
+function sampleCount(){ return Math.max(1000, Math.min(200000, parseInt($('#samples').value)||10000)); }
 function esc(t){ return String(t==null?'':t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function modelForExport(){
   const m={format:'yacraf-modeler/1',nodes:state.nodes.map(({id,type,x,y,f})=>({id,type,x,y,f})),edges:state.edges,seq:state.seq};

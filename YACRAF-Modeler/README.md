@@ -96,7 +96,7 @@ after a change to the app a browser refresh is enough; a change to the Python fi
 
 | Control | What it does |
 | --- | --- |
-| **samples** | Number of Monte Carlo samples per calculation (200–200 000; default 10 000). More samples give steadier results and take longer. |
+| **samples** | Number of Monte Carlo samples per calculation (1 000–200 000, in steps of 1 000; default 10 000, the same as the calculator tool). More samples give steadier results and take longer. |
 | **Engine: …** | Shows which engine **Calculate** uses (see [The two calculation engines](#the-two-calculation-engines)). |
 | **▶ Calculate** | Calculates every block. Each block then shows its key results; the inspector shows the full breakdown. |
 | **Import project** | Lists the calculator tool's saved projects and imports the one you pick. Needs the local service. |
