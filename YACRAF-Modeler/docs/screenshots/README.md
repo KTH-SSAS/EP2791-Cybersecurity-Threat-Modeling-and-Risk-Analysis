@@ -12,3 +12,4 @@ All taken with the bundled course examples, with the local service running (Pyth
 | `06-export-dialog.png` | **Export**: PDF report or JSON project file |
 | `07-pdf-cover.png` | PDF report, cover page |
 | `08-pdf-abuse-case-page.png` | PDF report, one page per abuse case |
+| `09-attack-paths.png` | **Attack paths** on the imported `example_single`: the easiest path of each abuse case, numbered and coloured, with the list of steps |

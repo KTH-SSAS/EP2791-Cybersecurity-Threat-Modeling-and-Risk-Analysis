@@ -22,24 +22,26 @@ More in [docs/screenshots/](docs/screenshots/).
 
 ## Contents
 
-1. [Quick start](#quick-start)
-2. [Starting the local service](#starting-the-local-service)
-3. [The toolbar](#the-toolbar)
-4. [Working on the canvas](#working-on-the-canvas)
-5. [Blocks and their fields](#blocks-and-their-fields)
-6. [The two calculation engines](#the-two-calculation-engines)
-7. [Importing an existing project](#importing-an-existing-project)
-8. [Exporting: PDF report or JSON project file](#exporting-pdf-report-or-json-project-file)
-9. [API for third-party agents](#api-for-third-party-agents)
-10. [What it calculates](#what-it-calculates)
-11. [Input value syntax](#input-value-syntax)
-12. [Abbreviations](#abbreviations)
-13. [Safety and privacy](#safety-and-privacy)
-14. [Known limitations](#known-limitations)
-15. [Troubleshooting](#troubleshooting)
-16. [How it works](#how-it-works)
-17. [Files](#files)
-18. [Tests](#tests)
+1. [Screenshots](#screenshots)
+2. [Quick start](#quick-start)
+3. [Starting the local service](#starting-the-local-service)
+4. [The toolbar](#the-toolbar)
+5. [Working on the canvas](#working-on-the-canvas)
+6. [Attack paths](#attack-paths)
+7. [Blocks and their fields](#blocks-and-their-fields)
+8. [The two calculation engines](#the-two-calculation-engines)
+9. [Importing an existing project](#importing-an-existing-project)
+10. [Exporting: PDF report or JSON project file](#exporting-pdf-report-or-json-project-file)
+11. [API for third-party agents](#api-for-third-party-agents)
+12. [What it calculates](#what-it-calculates)
+13. [Input value syntax](#input-value-syntax)
+14. [Abbreviations](#abbreviations)
+15. [Safety and privacy](#safety-and-privacy)
+16. [Known limitations](#known-limitations)
+17. [Troubleshooting](#troubleshooting)
+18. [How it works](#how-it-works)
+19. [Files](#files)
+20. [Tests](#tests)
 
 ## Quick start
 
@@ -101,6 +103,7 @@ after a change to the app a browser refresh is enough; a change to the Python fi
 | **▶ Calculate** | Calculates every block. Each block then shows its key results; the inspector shows the full breakdown. |
 | **Import project** | Lists the calculator tool's saved projects and imports the one you pick. Needs the local service. |
 | **Load example** | Replaces the canvas with the worked ransomware example. |
+| **Attack paths** | Highlights the easiest attack path of every abuse case and lists its steps (see [Attack paths](#attack-paths)). Click again, or × in the list, to turn it off. |
 | **Export** | Exports a **PDF report** or a **JSON project file** (see [Exporting](#exporting-pdf-report-or-json-project-file)). |
 | **Save** | Downloads the model as `yacraf-model.json` (blocks, connections and values, without results). |
 | **Load** | Opens a JSON file made by **Save** or **Export → JSON**. A file from **Export** brings its results back too. |
@@ -129,6 +132,33 @@ after a change to the app a browser refresh is enough; a change to the Python fi
   cross next to the block. Lines keep apart instead of running along each other; where two must cross,
   they cross at a right angle. While you drag a block, its own connections are re-routed live; all
   connections are re-routed when you let go.
+
+## Attack paths
+
+**Attack paths** in the toolbar shows how an attacker would most easily reach each abuse case's goal. It is
+the app's version of the calculator tool's **Attack Paths** script. If the model has no results yet, it
+calculates first.
+
+For each abuse case, the app starts at its terminal attack event and works backwards through the attack tree:
+
+- at an **OR** step it follows the input with the lowest **Global Difficulty**;
+- at an **AND** step it follows **every** input, because the attacker needs all of them;
+- a **ROOT** step is where the path starts.
+
+Each path gets a colour and a number. Its abuse case, steps, the defenses on those steps, and the connections
+between them are outlined in that colour and marked with the number; everything else is faded. A list at the
+bottom left shows each path's steps in attack order with their gate and Global Difficulty, the Global
+Difficulty at the terminal attack event, the Probability of Success, and the defenses on the path. Choose
+whether paths are compared by the **median (P50)**, the **5th percentile (P5)** or the **95th percentile (P95)**
+of Global Difficulty. Attack trees whose last event has no abuse case are traced as well.
+
+![Attack paths on example_single](docs/screenshots/09-attack-paths.png)
+
+The highlighting follows your changes: moving blocks, adding connections or recalculating updates it.
+
+*Difference from the calculator tool's script:* the script follows only the cheapest input at AND steps as well,
+so it can show an AND step as needing fewer steps than it really does. The app follows every input of an AND
+step.
 
 ## Blocks and their fields
 

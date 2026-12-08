@@ -93,6 +93,26 @@
   #modal .close{float:right;cursor:pointer;font-size:18px;line-height:1;color:var(--muted)}
   #modal details{margin-top:10px;font-size:12.5px}
   #modal pre{white-space:pre-wrap;font-size:11.5px;background:#f6f7fb;border-radius:8px;padding:10px}
+  /* Attack paths */
+  header button.on{background:#f2b84b;border-color:#f2b84b;color:#1f2a44}
+  #app.paths-on #edges path.edge{opacity:.22}
+  #app.paths-on #edges path.edge.onpath{opacity:1;stroke-width:3}
+  #app.paths-on .node:not(.onpath){opacity:.5}
+  .node.onpath{box-shadow:0 0 0 3px var(--pc),var(--shadow)}
+  .node .hd .pm{flex:none;min-width:18px;height:18px;border-radius:9px;border:2px solid #fff;color:#fff;font-size:10.5px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;padding:0 3px;box-sizing:border-box}
+  #pathPanel{position:fixed;left:212px;bottom:14px;width:430px;max-height:46vh;overflow:auto;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:10px 12px;font-size:12px;display:none;z-index:40}
+  #app.paths-on #pathPanel{display:block}
+  #pathPanel .ph{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+  #pathPanel .ph b{font-size:13px;flex:1}
+  #pathPanel select{font:inherit;font-size:12px;padding:3px 5px;border:1px solid var(--line);border-radius:6px}
+  #pathPanel .close{cursor:pointer;font-size:16px;color:var(--muted)}
+  #pathPanel .path{border-top:1px solid var(--line);padding:7px 0 4px}
+  #pathPanel .path .ttl{display:flex;align-items:center;gap:7px;font-weight:600}
+  #pathPanel .path .sw{width:12px;height:12px;border-radius:50%;flex:none}
+  #pathPanel .path .meta{color:var(--muted);margin:2px 0 2px 19px}
+  #pathPanel ol{margin:3px 0 0 0;padding-left:38px}
+  #pathPanel li{margin:1px 0}
+  #pathPanel .note{color:var(--muted);font-size:11px;line-height:1.45;border-top:1px solid var(--line);padding-top:6px;margin-top:4px}
   .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#1f2a44;color:#fff;padding:9px 16px;border-radius:8px;font-size:13px;box-shadow:var(--shadow);opacity:0;transition:opacity .2s;pointer-events:none;z-index:50}
   .toast.show{opacity:1}
   kbd{background:#eef1f6;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 5px;font-size:11px;font-family:inherit}
@@ -110,6 +130,7 @@
     <button class="primary" id="btnCalc">▶ Calculate</button>
     <button id="btnImport" title="Import a project saved in the YACRAF Calculator Tool">Import project</button>
     <button id="btnExample">Load example</button>
+    <button id="btnPaths" title="Show the easiest attack path of every abuse case, by Global Difficulty">Attack paths</button>
     <button id="btnExport" title="Export the project as a PDF report or a JSON file">Export</button>
     <button id="btnSave">Save</button>
     <label class="btn">Load<input type="file" id="fileLoad" accept="application/json" hidden></label>
@@ -132,6 +153,7 @@
     </div>
   </aside>
 
+  <div id="pathPanel" aria-live="polite"></div>
   <main id="canvasWrap">
     <div id="canvas">
       <svg id="edges">
@@ -411,6 +433,7 @@ function renderNodeBody(n){
   if(n.type==='loss') h=row('LP', r?fmt(r.LP):'—')+row('LR P50', r?fmt(r.LR50):'—');
   if(n.type==='actor') h=row('Risk P50', r?fmt(r.AR50):'—');
   bd.innerHTML=h;
+  schedulePaths();
 }
 function renderAllNodeBodies(){ state.nodes.forEach(renderNodeBody); state.nodes.forEach(n=>{ // refresh titles too
   const el=document.getElementById(n.id); if(el) el.querySelector('.t').textContent=n.f.name||TYPES[n.type].label; }); }
@@ -585,11 +608,12 @@ function drawEdges(onlyNodeId){
   for(const e of state.edges){
     const r=routes[edgeKey(e)]; if(!r)continue;
     const p=document.createElementNS('http://www.w3.org/2000/svg','path');
-    p.setAttribute('class','edge'); p.setAttribute('marker-end','url(#arrow)');
+    p.setAttribute('class','edge'); p.setAttribute('marker-end','url(#arrow)'); p.dataset.key=edgeKey(e);
     p.setAttribute('d',r.d);
     p.addEventListener('click',()=>{ state.edges=state.edges.filter(x=>x!==e); drawEdges(); toast('Edge removed'); });
     svg.appendChild(p);
   }
+  schedulePaths();
 }
 
 /* ---------- interactions: move node ---------- */
@@ -965,6 +989,111 @@ function openExport(){
   });
 }
 $('#btnExport').addEventListener('click',openExport);
+
+/* ============================================================================
+   Attack paths: the counterpart of the calculator tool's "Attack Paths" script.
+   From each abuse case's terminal attack event, follow the attack tree backwards:
+   at an OR (or unset) gate take the input with the lowest Global Difficulty, at an
+   AND gate take every input (all are required). Steps, the defenses on them and the
+   connections between them are highlighted, one colour and number per abuse case.
+   ========================================================================== */
+const PATH_COLORS=['#e0484b','#3d8fd1','#2e9d6a','#c99a06','#f07f22','#b93db9','#6b7488'];
+const PATH_PCTS={GD50:'median (P50)',GD5:'5th percentile (P5)',GD95:'95th percentile (P95)'};
+var pathMode=false, pathPct='GD50', pathFrame=0; // var: drawEdges may run before this line on first load
+function gdOf(n){ const r=n&&n.result; return r&&r[pathPct]!=null&&!isNaN(r[pathPct]) ? r[pathPct] : Infinity; }
+function computeAttackPaths(){
+  const inputs=(id,type)=>edgesInto(id).map(e=>nodeById(e.from)).filter(x=>x&&x.type===type);
+  function trace(ev,acc,seen){
+    if(seen.has(ev.id)) return; seen.add(ev.id); acc.events.push(ev);
+    for(const d of inputs(ev.id,'defense')) if(!acc.defenses.includes(d)) acc.defenses.push(d);
+    const ins=inputs(ev.id,'event'); if(!ins.length) return;
+    const chosen=(ev.f.gate==='AND') ? ins : [ins.reduce((b,x)=>gdOf(x)<gdOf(b)?x:b)];
+    acc.prev[ev.id]=chosen.map(c=>c.id);
+    for(const c of chosen){ acc.edges.push({from:c.id,to:ev.id}); trace(c,acc,seen); }
+  }
+  // Attack order: a step comes after every step it needs (by depth from the first steps), then by difficulty
+  function ordered(acc){
+    const depth={}, d=id=>depth[id]!=null?depth[id]:(depth[id]=0,depth[id]=(acc.prev[id]||[]).reduce((m,x)=>Math.max(m,d(x)+1),0));
+    acc.events.forEach(n=>d(n.id));
+    acc.events.sort((a,b)=>(depth[a.id]-depth[b.id])||(gdOf(a)-gdOf(b)));
+    return acc;
+  }
+  const paths=[], covered=new Set();
+  for(const ab of state.nodes.filter(n=>n.type==='abuse')){
+    const term=edgesFrom(ab.id).map(e=>nodeById(e.to)).find(x=>x&&x.type==='event');
+    if(!term) continue;
+    const acc={abuse:ab,terminal:term,events:[],defenses:[],prev:{},edges:[{from:ab.id,to:term.id}]};
+    trace(term,acc,new Set()); paths.push(ordered(acc)); covered.add(term.id);
+  }
+  // Attack trees whose last event has no abuse case: traced too, as the tool's script does
+  for(const ev of state.nodes.filter(n=>n.type==='event')){
+    if(covered.has(ev.id)) continue;
+    if(edgesFrom(ev.id).some(e=>{const t=nodeById(e.to); return t&&t.type==='event';})) continue;
+    const acc={abuse:null,terminal:ev,events:[],defenses:[],prev:{},edges:[]};
+    trace(ev,acc,new Set()); if(acc.events.length) paths.push(ordered(acc));
+  }
+  return paths;
+}
+function schedulePaths(){ if(!pathFrame) pathFrame=requestAnimationFrame(()=>{ pathFrame=0; applyAttackPaths(); }); }
+function applyAttackPaths(){
+  const app=document.getElementById('app');
+  document.querySelectorAll('.node.onpath').forEach(el=>{ el.classList.remove('onpath'); el.style.removeProperty('--pc'); });
+  document.querySelectorAll('.node .pm').forEach(x=>x.remove());
+  svg.querySelectorAll('path.edge.onpath').forEach(p=>{ p.classList.remove('onpath'); p.style.stroke=''; p.setAttribute('marker-end','url(#arrow)'); });
+  app.classList.toggle('paths-on',pathMode);
+  $('#btnPaths').classList.toggle('on',pathMode);
+  if(!pathMode) return;
+  const paths=computeAttackPaths();
+  paths.forEach((p,i)=>{
+    const c=PATH_COLORS[i%PATH_COLORS.length];
+    for(const n of [...(p.abuse?[p.abuse]:[]),...p.events,...p.defenses]){
+      const el=document.getElementById(n.id); if(!el) continue;
+      if(!el.classList.contains('onpath')){ el.classList.add('onpath'); el.style.setProperty('--pc',c); }
+      const b=document.createElement('span'); b.className='pm'; b.style.background=c; b.textContent=i+1;
+      b.title='Attack path '+(i+1)+(p.abuse?' of '+(p.abuse.f.name||'abuse case'):'');
+      el.querySelector('.hd').insertBefore(b,el.querySelector('.hd .x'));
+    }
+    for(const e of p.edges){
+      const pe=svg.querySelector('path.edge[data-key="'+CSS.escape(edgeKey(e))+'"]');
+      if(pe&&!pe.classList.contains('onpath')){ pe.classList.add('onpath'); pe.style.stroke=c; pe.setAttribute('marker-end','url(#arrow-p'+(i%PATH_COLORS.length)+')'); }
+    }
+  });
+  renderPathPanel(paths);
+}
+function renderPathPanel(paths){
+  const pctName=PATH_PCTS[pathPct];
+  let h=`<div class="ph"><b>Attack paths</b><label>Global Difficulty (GD):
+      <select id="pathPct">${Object.entries(PATH_PCTS).map(([k,v])=>`<option value="${k}"${k===pathPct?' selected':''}>${v}</option>`).join('')}</select></label>
+      <span class="close" title="Hide attack paths" id="pathClose">×</span></div>`;
+  if(!paths.length) h+='<div class="note">No attack paths: connect an abuse case to the last attack event of its attack tree (its terminal attack event).</div>';
+  paths.forEach((p,i)=>{
+    const c=PATH_COLORS[i%PATH_COLORS.length], r=p.abuse&&p.abuse.result;
+    const title=p.abuse?'Abuse case: '+esc(p.abuse.f.name||'unnamed'):'Attack tree ending at '+esc(p.terminal.f.name||'unnamed');
+    const steps=p.events.map(n=>`<li>${esc(n.f.name||'Attack event')} <span style="color:var(--muted)">(${esc(n.f.gate||'OR')}, GD ${fmt(gdOf(n))})</span></li>`).join('');
+    const defs=p.defenses.length?`<div class="meta">Defenses on this path: ${p.defenses.map(d=>esc(d.f.name||'Defense')+(d.result?' (impact '+fmt(d.result.DMI50)+')':'')).join(', ')}</div>`:'';
+    h+=`<div class="path"><div class="ttl"><span class="sw" style="background:${c}"></span>${i+1}. ${title}</div>
+      <div class="meta">Global Difficulty at the terminal attack event, ${pctName}: <b>${fmt(gdOf(p.terminal))}</b>${r&&r.PoS!=null?' · Probability of Success (PoS): <b>'+fmt(r.PoS)+'</b>':''} · ${p.events.length} step${p.events.length===1?'':'s'}</div>
+      <ol>${steps}</ol>${defs}</div>`;
+  });
+  h+=`<div class="note">At an OR step the path follows the input with the lowest Global Difficulty (${pctName}); at an AND step it follows every input, because all of them are required. The calculator tool's Attack Paths script follows only the lowest input at AND steps too.</div>`;
+  const panel=$('#pathPanel'); panel.innerHTML=h;
+  $('#pathPct').addEventListener('change',e=>{ pathPct=e.target.value; applyAttackPaths(); });
+  $('#pathClose').addEventListener('click',()=>{ pathMode=false; applyAttackPaths(); });
+}
+async function toggleAttackPaths(){
+  if(!pathMode && state.nodes.some(n=>n.type==='event'&&!n.result)){ toast('Calculating first…'); await calculate(); }
+  pathMode=!pathMode; applyAttackPaths();
+  if(pathMode && !computeAttackPaths().length) toast('No attack paths found');
+}
+(function addPathMarkers(){
+  const defs=svg.querySelector('defs');
+  PATH_COLORS.forEach((c,i)=>{ const m=document.createElementNS('http://www.w3.org/2000/svg','marker');
+    m.setAttribute('id','arrow-p'+i); m.setAttribute('viewBox','0 0 10 10'); m.setAttribute('refX','9'); m.setAttribute('refY','5');
+    m.setAttribute('markerWidth','6'); m.setAttribute('markerHeight','6'); m.setAttribute('orient','auto-start-reverse');
+    m.innerHTML=`<path d="M0,0 L10,5 L0,10 z" fill="${c}"/>`; defs.appendChild(m); });
+})();
+$('#btnPaths').addEventListener('click',toggleAttackPaths);
+
 
 function exportJSON(name){
   const data={...modelForExport(), project_name:name, exported_at:new Date().toISOString(),
