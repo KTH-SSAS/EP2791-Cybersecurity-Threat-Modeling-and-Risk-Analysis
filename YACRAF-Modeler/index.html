@@ -969,12 +969,27 @@ function download(name,blob){ const a=document.createElement('a'); a.href=URL.cr
 
 function openExport(){
   if(!state.nodes.length){ toast('Nothing to export yet'); return; }
-  const abuseCount=state.nodes.filter(n=>n.type==='abuse').length;
+  const abuses=state.nodes.filter(n=>n.type==='abuse'), abuseCount=abuses.length;
+  const field='style="font:inherit;font-size:12.5px;padding:4px 6px;border:1px solid var(--line);border-radius:6px"';
   openModal(`<span class="close" onclick="closeModal()">×</span><h2>Export</h2>
     <p>Choose what to export.</p>
     <label class="save" style="cursor:pointer"><span><input type="radio" name="exfmt" value="pdf" checked>
       <b>PDF report</b><br><small>A cover page with the project summary, then each abuse case (${abuseCount}) on its own page:
       its diagram (attacker, attack tree, defenses, loss events, actors) and all its values.</small></span></label>
+    <div id="exPdfOpts" style="margin:2px 0 8px 26px;font-size:12.5px">
+      <div style="margin:6px 0 3px"><b>Abuse cases</b> <small style="color:var(--muted)">(<a href="#" id="exAll">all</a> · <a href="#" id="exNone">none</a>)</small></div>
+      <div style="max-height:130px;overflow:auto;border:1px solid var(--line);border-radius:7px;padding:4px 8px">
+        ${abuses.map((n,i)=>`<label style="display:block;margin:2px 0;cursor:pointer"><input type="checkbox" class="exAc" value="${n.id}" checked> ${i+1}. ${esc(n.f.name||'Abuse case')}</label>`).join('')||'<small>No abuse cases</small>'}
+      </div>
+      <div style="margin:8px 0 3px"><b>Files</b></div>
+      <label style="display:block;cursor:pointer"><input type="radio" name="exSplit" value="one" checked> One PDF: a cover page, then the selected abuse cases</label>
+      <label style="display:block;cursor:pointer"><input type="radio" name="exSplit" value="each"> A separate PDF for each selected abuse case</label>
+      <div style="margin:8px 0 3px"><b>Attack path</b></div>
+      <label style="display:block;cursor:pointer"><input type="checkbox" id="exPath" checked> Add an attack path page after each abuse case: its diagram with the easiest
+        attack path highlighted, and the path's steps</label>
+      <label style="display:block;margin-top:4px">Compare paths by Global Difficulty, <select id="exPathPct" ${field}>
+        ${Object.entries(PATH_PCTS).map(([k,v])=>`<option value="${k}"${k===pathPct?' selected':''}>${v}</option>`).join('')}</select></label>
+    </div>
     <label class="save" style="cursor:pointer"><span><input type="radio" name="exfmt" value="json">
       <b>JSON project file</b><br><small>The entire project: every block, connection and value, plus the calculated results.
       Open it again with <b>Load</b>.</small></span></label>
@@ -982,10 +997,19 @@ function openExport(){
       style="width:100%;font:inherit;padding:6px 7px;border:1px solid var(--line);border-radius:7px"></p>
     <div style="text-align:right;margin-top:10px"><button class="primary" id="exGo"
       style="font:inherit;padding:7px 14px;border-radius:7px;border:0;background:var(--accent);color:#fff;cursor:pointer">Export</button></div>`);
+  const pdfOpts=$('#exPdfOpts');
+  document.querySelectorAll('input[name=exfmt]').forEach(r=>r.addEventListener('change',()=>{
+    pdfOpts.style.display=document.querySelector('input[name=exfmt]:checked').value==='pdf'?'':'none'; }));
+  $('#exAll').addEventListener('click',e=>{ e.preventDefault(); document.querySelectorAll('.exAc').forEach(c=>c.checked=true); });
+  $('#exNone').addEventListener('click',e=>{ e.preventDefault(); document.querySelectorAll('.exAc').forEach(c=>c.checked=false); });
   $('#exGo').addEventListener('click',async()=>{
     const fmt=document.querySelector('input[name=exfmt]:checked').value, name=$('#exName').value.trim()||projectTitle();
+    const opts={ids:[...document.querySelectorAll('.exAc:checked')].map(c=>c.value),
+      split:document.querySelector('input[name=exSplit]:checked').value==='each',
+      withPath:$('#exPath').checked, pathKey:$('#exPathPct').value};
+    if(fmt==='pdf'&&abuseCount&&!opts.ids.length){ toast('Select at least one abuse case'); return; }
     closeModal();
-    if(fmt==='json') exportJSON(name); else await exportPDF(name);
+    if(fmt==='json') exportJSON(name); else await exportPDF(name,opts);
   });
 }
 $('#btnExport').addEventListener('click',openExport);
@@ -1000,8 +1024,9 @@ $('#btnExport').addEventListener('click',openExport);
 const PATH_COLORS=['#e0484b','#3d8fd1','#2e9d6a','#c99a06','#f07f22','#b93db9','#6b7488'];
 const PATH_PCTS={GD50:'median (P50)',GD5:'5th percentile (P5)',GD95:'95th percentile (P95)'};
 var pathMode=false, pathPct='GD50', pathFrame=0; // var: drawEdges may run before this line on first load
-function gdOf(n){ const r=n&&n.result; return r&&r[pathPct]!=null&&!isNaN(r[pathPct]) ? r[pathPct] : Infinity; }
-function computeAttackPaths(){
+function gdOf(n,key=pathPct){ const r=n&&n.result; return r&&r[key]!=null&&!isNaN(r[key]) ? r[key] : Infinity; }
+function computeAttackPaths(key=pathPct){
+  const gdOf=(n)=>window.gdOf(n,key);
   const inputs=(id,type)=>edgesInto(id).map(e=>nodeById(e.from)).filter(x=>x&&x.type===type);
   function trace(ev,acc,seen){
     if(seen.has(ev.id)) return; seen.add(ev.id); acc.events.push(ev);
@@ -1034,6 +1059,8 @@ function computeAttackPaths(){
   }
   return paths;
 }
+/* The attack path of one abuse case (null when it has no terminal attack event). */
+function attackPathOf(ac,key=pathPct){ return computeAttackPaths(key).find(p=>p.abuse===ac)||null; }
 function schedulePaths(){ if(!pathFrame) pathFrame=requestAnimationFrame(()=>{ pathFrame=0; applyAttackPaths(); }); }
 function applyAttackPaths(){
   const app=document.getElementById('app');
@@ -1232,20 +1259,27 @@ function layoutSubgraph(g){
   return {boxes,paths,W,H};
 }
 
-function drawDiagram(doc,g,area){
+function mixHex(hex,to,t){ const a=parseInt(hex.slice(1),16), b=parseInt(to.slice(1),16);
+  const c=k=>Math.round(((a>>k)&255)*(1-t)+((b>>k)&255)*t); return '#'+[16,8,0].map(k=>c(k).toString(16).padStart(2,'0')).join(''); }
+/* hl (optional): {nodes:Set of ids, edges:Set of edge keys, color} highlights an attack path and fades the rest */
+function drawDiagram(doc,g,area,hl=null){
   const {boxes,paths,W,H}=layoutSubgraph(g);
   const s=Math.min(area.w/W,area.h/H,1.0);
   const ox=area.x+(area.w-W*s)/2, oy=area.y;
   const T=p=>({x:ox+p.x*s,y:oy+p.y*s});
-  for(const e of g.edges){ const pts=paths[edgeKey(e)]; if(!pts)continue; const q=pts.map(T);
-    doc.polyline(q,{lw:Math.max(0.5,0.9*s)}); doc.arrowHead(q[q.length-1],q[q.length-2],Math.max(3,6*s)); }
+  // faded connections first, then the highlighted path on top
+  const onPathEdge=e=>hl&&hl.edges.has(edgeKey(e));
+  for(const e of [...g.edges].sort((a,b)=>onPathEdge(a)-onPathEdge(b))){ const pts=paths[edgeKey(e)]; if(!pts)continue; const q=pts.map(T);
+    const on=onPathEdge(e), color=on?hl.color:(hl?'#d3d8e2':'#8893ab');
+    doc.polyline(q,{lw:on?Math.max(1.2,2.2*s):Math.max(0.5,0.9*s),color}); doc.arrowHead(q[q.length-1],q[q.length-2],Math.max(3,(on?8:6)*s),color); }
   for(const n of g.nodes){ const b=boxes[n.id]; const x=ox+b.x*s, y=oy+b.y*s, w=b.w*s, hh=b.h*s, head=24*s;
-    doc.rect(x,y,w,hh,{fill:'#ffffff',stroke:'#d0d6e2',lw:0.6,r:5*s});
-    doc.topRounded(x,y,w,head,5*s,TYPE_COLOR[n.type]);
+    const on=hl&&hl.nodes.has(n.id), faded=hl&&!on;
+    doc.rect(x,y,w,hh,{fill:'#ffffff',stroke:on?hl.color:(faded?'#e4e7ee':'#d0d6e2'),lw:on?Math.max(1.2,2.4*s):0.6,r:5*s});
+    doc.topRounded(x,y,w,head,5*s,faded?mixHex(TYPE_COLOR[n.type],'#ffffff',0.62):TYPE_COLOR[n.type]);
     doc.text(x+6*s,y+head*0.7,fitText(n.f.name||TYPE_NAME[n.type],12*s,w-10*s,true),12*s,{bold:true,color:'#ffffff'});
     blockRows(n).forEach(([k,v],i)=>{ const ry=y+head+(16*i+17)*s;
-      doc.text(x+6*s,ry,fitText(k,10.5*s,w-16*s-textWidth(v,10.5*s,true),false),10.5*s,{color:'#5b6475'});
-      doc.text(x+w-6*s,ry,v,10.5*s,{bold:true,color:'#1f2a44',align:'right'}); });
+      doc.text(x+6*s,ry,fitText(k,10.5*s,w-16*s-textWidth(v,10.5*s,true),false),10.5*s,{color:faded?'#b5bbc6':'#5b6475'});
+      doc.text(x+w-6*s,ry,v,10.5*s,{bold:true,color:faded?'#b5bbc6':'#1f2a44',align:'right'}); });
   }
   return H*s;
 }
@@ -1276,38 +1310,80 @@ function pageFrame(doc,title,subtitle,name,pageNo,pageCount){
   doc.text(doc.W-20,doc.H-12,`Page ${pageNo} of ${pageCount}`,7,{color:'#8893ab',align:'right'});
 }
 
-async function exportPDF(name){
+async function exportPDF(name,opts={}){
   if(state.nodes.some(n=>!n.result)){ toast('Calculating before export…'); await calculate(); }
-  try{ buildPDF(name); }
+  try{
+    const all=state.nodes.filter(n=>n.type==='abuse');
+    const chosen=opts.ids?all.filter(n=>opts.ids.includes(n.id)):all;
+    const o={withPath:opts.withPath!==false, pathKey:opts.pathKey||pathPct};
+    if(opts.split&&chosen.length){
+      for(const [k,ac] of chosen.entries()){
+        const doc=buildPDF(name,[ac],{...o,cover:false,numberOf:all});
+        download(`${safeFileName(name)}_${all.indexOf(ac)+1}_${safeFileName(ac.f.name||'abuse_case')}.pdf`,doc.toBlob());
+        if(k<chosen.length-1) await new Promise(r=>setTimeout(r,450)); // browsers drop downloads started at the same moment
+      }
+      toast(`Exported ${chosen.length} PDF file${chosen.length===1?'':'s'}, one per abuse case`);
+    } else {
+      const doc=buildPDF(name,chosen,{...o,cover:true,numberOf:all});
+      download(safeFileName(name)+'.pdf',doc.toBlob());
+      toast(`Exported ${doc.pages.length} page${doc.pages.length===1?'':'s'} as PDF`);
+    }
+  }
   catch(err){ console.error(err); toast('PDF export failed: '+err.message); }
   finally{ drawEdges(); } // the PDF layouts borrow the router's grid; restore the canvas routes
 }
-function buildPDF(name){
-  const abuses=state.nodes.filter(n=>n.type==='abuse');
-  const doc=new PdfDoc(), total=1+abuses.length;
+
+/* The attack path page of one abuse case: its diagram with the path highlighted, and the path's steps. */
+function attackPathPage(doc,ac,label,name,pageNo,pageCount,key){
+  const g=abuseSubgraph(ac), p=attackPathOf(ac,key), r=ac.result||{}, pctName=PATH_PCTS[key];
+  doc.addPage();
+  pageFrame(doc,`${label}: attack path`,
+    p?`The easiest way to reach '${p.terminal.f.name}': ${p.events.length} step${p.events.length===1?'':'s'} · Global Difficulty at the terminal attack event, ${pctName}: ${f2(gdOf(p.terminal,key))} · Probability of Success (PoS) ${f2(r.PoS)}`
+     :'No attack path: the abuse case is not connected to a terminal attack event',name,pageNo,pageCount);
+  if(!p){ doc.text(20,80,'Connect the abuse case to the last attack event of its attack tree to see its attack path.',10,{color:'#5b6475'}); return; }
+  const color=PATH_COLORS[0];
+  const hl={nodes:new Set([ac.id,...p.events.map(n=>n.id),...p.defenses.map(n=>n.id)]),edges:new Set([...p.edges.map(edgeKey),
+    ...state.edges.filter(e=>p.defenses.some(d=>d.id===e.from)&&p.events.some(n=>n.id===e.to)).map(edgeKey)]),color};
+  const used=drawDiagram(doc,g,{x:20,y:58,w:doc.W-40,h:300},hl);
+  let top=Math.max(58+used+20,250);
+  // legend
+  doc.rect(20,top-9,16,3,{fill:color}); doc.text(42,top-5,`Attack path (highlighted). At an OR step the path follows the input with the lowest Global Difficulty, ${pctName}; at an AND step it follows every input, because all are required.`,7.5,{color:'#5b6475'});
+  top+=10;
+  const defsOf=ev=>state.edges.filter(e=>e.to===ev.id).map(e=>nodeById(e.from)).filter(x=>x&&x.type==='defense');
+  const rows=p.events.map((ev,i)=>[String(i+1),ev.f.name,ev.f.gate||'OR',distText(ev.f.ld),f2(gdOf(ev,key)),
+    defsOf(ev).map(d=>d.f.name+' ('+f2(d.result&&d.result.DMI50)+')').join(', ')||'–']);
+  const W=doc.W-40;
+  drawTable(doc,20,top,W,'Attack path steps, in attack order',['#','Attack event','Gate','Local Difficulty, days',`Global Difficulty, ${pctName}`,'Defenses on this step (Defense Mechanism Impact, median)'],
+    rows,[0.04,0.34,0.07,0.14,0.13,0.28],{maxRows:18});
+}
+
+/* Builds a PDF with an optional cover page and, for each abuse case, its page and (optionally) its attack path page. */
+function buildPDF(name,abuses,{cover=true,withPath=true,pathKey=pathPct,numberOf=abuses}={}){
+  const doc=new PdfDoc(), per=withPath?2:1, total=(cover?1:0)+abuses.length*per;
   const engine=serverAvailable?'YACRAF Calculator Tool (Python engine)':'browser engine';
   const when=new Date().toLocaleString();
-  // cover page
-  doc.addPage();
-  pageFrame(doc,`${name}: risk report`,`Exported ${when} · calculated by the ${engine} with ${sampleCount().toLocaleString()} Monte Carlo samples · ${abuses.length} abuse case${abuses.length===1?'':'s'}`,name,1,total);
-  let y=70; const L=20, Wd=doc.W-40;
-  const actors=state.nodes.filter(n=>n.type==='actor'), losses=state.nodes.filter(n=>n.type==='loss');
-  y=drawTable(doc,L,y,Wd*0.48,'Actors',['Actor','Actor Risk, 5th percentile','Actor Risk, median','Actor Risk, 95th percentile'],
-    actors.map(n=>[n.f.name,f2(n.result&&n.result.AR5),f2(n.result&&n.result.AR50),f2(n.result&&n.result.AR95)]),[0.4,0.2,0.2,0.2]);
-  let y2=drawTable(doc,L+Wd*0.52,70,Wd*0.48,'Loss events',['Loss event','Loss Probability','Loss Risk, median','Loss Magnitude, median'],
-    losses.map(n=>[n.f.name,f2(n.result&&n.result.LP),f2(n.result&&n.result.LR50),f2(n.result&&n.result.LM50)]),[0.46,0.18,0.18,0.18]);
-  y=Math.max(y,y2);
-  drawTable(doc,L,y,Wd,'Abuse cases (one page each)',['Abuse case','Attacker','Threat Event Probability (TEP)','Probability of Success (PoS)','Contribution (TEP × PoS)','Page'],
-    abuses.map((n,i)=>{ const g=abuseSubgraph(n), r=n.result||{};
-      return [n.f.name,g.attackers.map(a=>a.f.name).join(', ')||'–',f2(r.TEP),f2(r.PoS),r.TEP!=null&&r.PoS!=null?f2(r.TEP*r.PoS):'–',String(i+2)]; }),
-    [0.3,0.2,0.14,0.14,0.14,0.08],{maxRows:28});
-  // one page per abuse case
-  abuses.forEach((ac,i)=>{
-    const g=abuseSubgraph(ac), r=ac.result||{}, f=ac.f;
+  const label=ac=>`Abuse case ${numberOf.indexOf(ac)+1} of ${numberOf.length}: ${ac.f.name}`;
+  if(cover){
     doc.addPage();
-    pageFrame(doc,`Abuse case ${i+1} of ${abuses.length}: ${f.name}`,
+    pageFrame(doc,`${name}: risk report`,`Exported ${when} · calculated by the ${engine} with ${sampleCount().toLocaleString()} Monte Carlo samples · ${abuses.length} abuse case${abuses.length===1?'':'s'}${withPath?' with attack paths':''}`,name,1,total);
+    let y=70; const L=20, Wd=doc.W-40;
+    const actors=state.nodes.filter(n=>n.type==='actor'), losses=state.nodes.filter(n=>n.type==='loss');
+    y=drawTable(doc,L,y,Wd*0.48,'Actors',['Actor','Actor Risk, 5th percentile','Actor Risk, median','Actor Risk, 95th percentile'],
+      actors.map(n=>[n.f.name,f2(n.result&&n.result.AR5),f2(n.result&&n.result.AR50),f2(n.result&&n.result.AR95)]),[0.4,0.2,0.2,0.2]);
+    let y2=drawTable(doc,L+Wd*0.52,70,Wd*0.48,'Loss events',['Loss event','Loss Probability','Loss Risk, median','Loss Magnitude, median'],
+      losses.map(n=>[n.f.name,f2(n.result&&n.result.LP),f2(n.result&&n.result.LR50),f2(n.result&&n.result.LM50)]),[0.46,0.18,0.18,0.18]);
+    y=Math.max(y,y2);
+    drawTable(doc,L,y,Wd,`Abuse cases (${withPath?'two pages':'one page'} each)`,['Abuse case','Attacker','Threat Event Probability (TEP)','Probability of Success (PoS)','Contribution (TEP × PoS)','Page'],
+      abuses.map((n,i)=>{ const g=abuseSubgraph(n), r=n.result||{};
+        return [n.f.name,g.attackers.map(a=>a.f.name).join(', ')||'–',f2(r.TEP),f2(r.PoS),r.TEP!=null&&r.PoS!=null?f2(r.TEP*r.PoS):'–',String(2+i*per)]; }),
+      [0.3,0.2,0.14,0.14,0.14,0.08],{maxRows:28});
+  }
+  abuses.forEach((ac,i)=>{
+    const g=abuseSubgraph(ac), r=ac.result||{}, f=ac.f, pageNo=(cover?2:1)+i*per;
+    doc.addPage();
+    pageFrame(doc,label(ac),
       `Attacker: ${g.attackers.map(a=>a.f.name).join(', ')||'none'} · Terminal attack event: ${g.terminal?g.terminal.f.name:'none'} · Loss events: ${g.losses.map(l=>l.f.name).join(', ')||'none'}`,
-      name,i+2,total);
+      name,pageNo,total);
     const used=drawDiagram(doc,g,{x:20,y:58,w:doc.W-40,h:285});
     const top=Math.max(58+used+26,250), colW=(doc.W-60)/3;
     // column 1: the abuse case's factors and results
@@ -1326,9 +1402,9 @@ function buildPDF(name){
       g.losses.map(n=>[n.f.name,f2(n.result&&n.result.LP),f2(n.result&&n.result.LR50)]),[0.56,0.22,0.22],{maxRows:4});
     drawTable(doc,40+2*colW,yy,colW,'Actors',['Actor','Actor Risk, median'],
       g.actors.map(n=>[n.f.name,f2(n.result&&n.result.AR50)]),[0.7,0.3],{maxRows:3});
+    if(withPath) attackPathPage(doc,ac,label(ac),name,pageNo+1,total,pathKey);
   });
-  download(safeFileName(name)+'.pdf',doc.toBlob());
-  toast(`Exported ${total} page${total===1?'':'s'} as PDF`);
+  return doc;
 }
 
 

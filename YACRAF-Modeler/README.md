@@ -217,6 +217,16 @@ same Threat Event Probability exactly and the same Probability of Success within
 Press **Export**, choose the format, check the project name (used for the file name and the PDF titles),
 and press **Export**. The file downloads straight away.
 
+**PDF options** (shown when PDF is chosen):
+
+| Option | What it does |
+| --- | --- |
+| **Abuse cases** | A checklist of every abuse case, all ticked at first; **all** and **none** tick or clear them. Only the ticked ones are exported. At least one is needed. |
+| **Files: One PDF** | One file with a cover page and the ticked abuse cases, in model order (the default). |
+| **Files: A separate PDF for each selected abuse case** | One file per abuse case, named `<project>_<number>_<abuse case>.pdf`, without a cover page. The browser may ask once whether the page may download several files; allow it. |
+| **Add an attack path page after each abuse case** | Ticked by default. Adds the page described below. |
+| **Compare paths by Global Difficulty** | Which percentile the attack path compares: median (P50, the default), 5th or 95th percentile. The same choice as in **Attack paths**. |
+
 **PDF report** (A4 landscape):
 
 - **Page 1, the cover:** the export time, the engine and sample count; the actors' risk (5th percentile,
@@ -228,6 +238,18 @@ and press **Export**. The file downloads straight away.
   - **Abuse case values:** every factor and result, written out in full;
   - **Attack steps:** each attack event's gate, Local Difficulty and Global Difficulty;
   - **Defenses**, **Loss events** and **Actors** tables.
+- **With the attack path option, a second page per abuse case**, "*abuse case*: attack path":
+  - a summary: the number of steps, the Global Difficulty at the terminal attack event (at the chosen
+    percentile) and the Probability of Success;
+  - the same diagram with the attack path drawn thick in red and everything else faded, including the
+    defenses that act on path steps;
+  - **Attack path steps, in attack order:** each step's gate, Local Difficulty, Global Difficulty and the
+    defenses on it with their Defense Mechanism Impact.
+
+  The path is the one [Attack paths](#attack-paths) shows: at an OR step it follows the input with the lowest
+  Global Difficulty, at an AND step every input.
+
+![PDF attack path page for an abuse case of example_single](docs/screenshots/10-pdf-attack-path-page.png)
 
 The PDF is made inside the page, without libraries, so it works offline and with either engine. If any
 block has no results yet, Export calculates first. The diagrams are vector graphics, so they stay sharp
