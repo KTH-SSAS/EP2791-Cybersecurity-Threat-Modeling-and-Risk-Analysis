@@ -82,14 +82,16 @@ $$
 PoC=0.1\cdot\frac{AtAS+WoO}{2}.
 $$
 
-Probability of Action combines positively formulated inputs directly and reverses negatively formulated inputs with $10-x$ before taking and scaling the mean:
+Probability of Action combines positively formulated inputs directly and reverses negatively formulated inputs with $10-x$ before taking and scaling the mean. Ability to Repudiate is positively formulated (an attacker who can deny the attack is more likely to act), so it is used as entered; Perceived Deterrence and Concern for Collateral Damage are reversed:
 
 $$
 PoA
 =0.1\cdot\frac{
-PEoA+PBoS+RT+(10-AtR)+(10-PD)+(10-CfCD)
+PEoA+PBoS+RT+AtR+(10-PD)+(10-CfCD)
 }{6}.
 $$
+
+In the bundled metamodel, Risk Tolerance and Concern for Collateral Damage are attributes of the Attacker, and Accessibility to Attack Surface is taken from the Attacker's Threat Capability. If an abuse case has no connected Attacker, those two factors are missing and $PoA$ is the mean of the remaining factors only. The tool warns about this after Calculate.
 
 Threat Event Probability is then
 

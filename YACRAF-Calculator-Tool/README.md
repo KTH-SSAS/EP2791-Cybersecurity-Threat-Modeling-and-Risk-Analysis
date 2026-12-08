@@ -24,6 +24,7 @@ Having all that said, we hope you find the tool useful.
 
 1. [Dependencies](#dependencies)
 2. [Running the Yacraf Calculator](#running-the-yacraf-calculator)
+   - [Calculating without the GUI](#calculating-without-the-gui)
 3. [Features in this version](#features-in-this-version)
 4. [GUI Overview](#gui-overview)
    - [Parameter notation](#parameter-notation)
@@ -32,6 +33,8 @@ Having all that said, we hope you find the tool useful.
      - [Adding Class Instances](#adding-class-instances)
      - [Adding Connections](#adding-connections)
      - [Calculating Values](#calculating-values)
+     - [Model warnings](#model-warnings)
+     - [Exporting results](#exporting-results)
      - [Overriding calculated PoC and PoA](#overriding-calculated-poc-and-poa)
 5. [Using distribution-valued parameters](#using-distribution-valued-parameters)
    - [Declaring input distributions](#declaring-input-distributions)
@@ -81,7 +84,24 @@ This opens `example_distribution`, a small distribution-valued attack graph desc
 python3 main.py <save_name>
 ```
 
-Specifying a save name that does not currently exist creates a completely new save. To list the existing saves without opening the GUI, run `python3 main.py --list`.
+Specifying a save name that does not currently exist creates a completely new save. To list the existing saves without opening the GUI, run `python3 main.py --list`. `main.py` can be started from any folder, for example `python3 YACRAF-Calculator-Tool/main.py`.
+
+### Calculating without the GUI
+
+To calculate a save without opening the editor, add `--calculate`. The tool loads the save in a hidden window, calculates it, prints the abuse cases, loss events and actors with any [model warnings](#model-warnings), and exits:
+
+```
+python3 main.py example_single --calculate
+python3 main.py Cloud --calculate --seed 1 --samples 20000 --output cloud_results.csv
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--seed N` | Random seed, so that repeated runs give the same results |
+| `--samples N` | Number of Monte Carlo samples (default: the value in `Settings`) |
+| `--output FILE` | Also write every value to `FILE`, as CSV (`.csv`) or JSON (`.json`); see [Exporting results](#exporting-results) |
+
+A command-line calculation never changes the save or `config/settings.txt`, so it can be used in scripts, for checking results, and for comparing what-if copies of a save.
 
 The default saves of the program contain examples of the Yacraf metamodel, including accompanying system-model examples. The following default saves exist:
 
@@ -102,6 +122,10 @@ This version retains the original scalar Yacraf workflow and adds distribution-v
 | [Attack-plan-aware cost aggregation](../Course-material/lectures/Yacraf-calculations.md#global-attack-difficulty) | Evaluate OR alternatives per sample, combine AND requirements, and count a shared prerequisite only once. |
 | [Analyst overrides for calculated PoC and PoA](../Course-material/lectures/Yacraf-calculations.md#analyst-overrides-for-probability-of-contact-and-probability-of-action) | Replace either simplified, mean-centred default estimate with a scalar probability or supported distribution, without editing the metamodel. |
 | Configurable sample count | Choose the number of Monte Carlo samples in `Settings`. |
+| [Repeatable results](#distribution-calculation-settings) | Set a random seed in `Settings` (or `--seed`), so that every `Calculate` gives the same numbers for the same model. |
+| [Exporting results](#exporting-results) | Save every calculated value of all `System Views` to a CSV table or a JSON file with the `Export results` button or `--output`. |
+| [Calculating without the GUI](#calculating-without-the-gui) | Calculate a save from the command line with `--calculate`, without changing the save or the settings. |
+| [Model warnings](#model-warnings) | After `Calculate`, get a warning for an abuse case without an attacker and for an attack event shared as terminal event by several abuse cases. |
 | Configurable result summaries | Display either `P0 / P50 / P100` or `P5 / P50 / P95` in calculated distribution fields. |
 | [Two attack-event PoS modes](../Course-material/lectures/Yacraf-calculations.md#probability-of-success-modes) | Retain the paper-compatible scalar success ratio or opt into a distribution of success probabilities conditional on uncertain global difficulty. |
 | [Distribution-valued losses](../Course-material/lectures/Yacraf-calculations.md#threat-event-probability-loss-probability-and-loss-risk) | Give loss magnitude a distribution and propagate scalar or distribution-valued probability into loss risk. |
@@ -175,9 +199,29 @@ System-view connections pass values unchanged and do not have editable scalar mu
 
 #### Calculating Values
 
-Pressing `Calculate` calculates every `Attribute` that does not have a manual input entry field, across all `Classes` in all `System Views`. In the example above, Global Difficulty (GD), Probability of Success (PoS), Loss Risk (LR), and Loss Probability (LP) are calculated downstream values. Distribution-valued results are shown using the percentile range selected in `Settings`. Selecting a calculated `Attribute` highlights the contributing input `Attributes` in orange. See [Yacraf calculations and statistical extensions](../Course-material/lectures/Yacraf-calculations.md) for the calculation sequence and interpretation of these results.
+Pressing `Calculate` calculates every `Attribute` that does not have a manual input entry field, across all `Classes` in all `System Views`, and then shows any [model warnings](#model-warnings). In the example above, Global Difficulty (GD), Probability of Success (PoS), Loss Risk (LR), and Loss Probability (LP) are calculated downstream values. Distribution-valued results are shown using the percentile range selected in `Settings`. Selecting a calculated `Attribute` highlights the contributing input `Attributes` in orange. See [Yacraf calculations and statistical extensions](../Course-material/lectures/Yacraf-calculations.md) for the calculation sequence and interpretation of these results.
 
 The bundled metamodel uses values from `0` to `10` for the contributing attacker and abuse-case assessments. Its dotted or qualitative relationships are prompts for analyst judgment, which makes translating them into numerical calculations challenging. The implementation therefore supplies simplified, mean-centred arithmetic formulas for calculated PoC and PoA. These defaults can be overridden by the end user to capture the analyst's own judgment.
+
+#### Model warnings
+
+After `Calculate`, the tool checks the model for two situations in which the calculation does something the analyst may not expect. It prints them in the terminal and, unless `Show model warnings after Calculate` is turned off in `Settings`, shows them in a message box. The values are calculated either way.
+
+| Warning | Why it matters |
+| --- | --- |
+| An `Abuse case` has no connected `Attacker` | Risk Tolerance and Concern for Collateral Damage are attacker attributes, so they are left out of the abuse case's PoA, which becomes the mean of the remaining factors only; Accessibility to Attack Surface is not taken from a Threat Capability either. |
+| An attack event is the terminal attack event of several abuse cases | The tool calculates one PoS per attack event, so these abuse cases share it. Give each abuse case its own terminal attack event if their Effort Spent differs. |
+
+The checks use the class names of the bundled metamodel (`Attacker`, `Abuse case`, `Attack event ...`).
+
+#### Exporting results
+
+Press `Export results`, next to `Calculate` in every `System View`, and choose a file name. The tool calculates first, then writes every value of every `System View`:
+
+- **CSV** (`.csv`): one row per attribute, with the columns `view`, `view_excluded`, `class`, `block`, `attribute`, `entered` (typed in rather than calculated), `value` (as displayed), `number` (for single values), and `p_low`, `p50`, `p_high` (the percentiles selected in `Settings`, for distributions). It opens directly in a spreadsheet, for report tables.
+- **JSON** (`.json`): the same values nested by view and block, together with the save name, export time, sample count, random seed, percentiles, PoS mode and model warnings.
+
+The same export is available from the command line with `--output`. The `Export to CSV` script still prints its summary tables in the terminal.
 
 #### Overriding calculated PoC and PoA
 
@@ -236,9 +280,11 @@ Open `Settings` to configure:
 
 1. **Number of samples**: the Monte Carlo sample count, with a minimum of one. More samples normally make quantiles and probability estimates more stable but take more time and memory.
 2. **Distribution result percentiles**: either `P0 / P50 / P100` or `P5 / P50 / P95`. This changes the three reported values for calculated distributions and the markers in distribution plots; it does not change the underlying samples. `P0` and `P100` are sample extremes and are consequently more sensitive to sample count than `P5` and `P95`.
-3. **Attack-event PoS calculation**: `Single success ratio` or `Conditional PoS distribution`. The first is the paper-compatible scalar result. In the second, each sampled Global Difficulty is compared with all sampled Effort Spent values to obtain an empirical survival fraction; no closed-form survival equation is used. See the [worked empirical example](../Course-material/lectures/Yacraf-calculations.md#empirical-survival-function-what-the-calculator-actually-computes) and the explanation of this optional theoretical extension in the [calculation reference](../Course-material/lectures/Yacraf-calculations.md#probability-of-success-modes).
+3. **Random seed**: empty by default, which gives new random draws on every `Calculate`. Enter a whole number to make every `Calculate` repeat the same draws, so the same model always gives the same results (useful for reports, grading and comparing what-if changes). Change the seed, or clear it, to check how much the results depend on the draws.
+4. **Show model warnings after Calculate**: turns the [model warnings](#model-warnings) message box on or off; the warnings are always printed in the terminal.
+5. **Attack-event PoS calculation**: `Single success ratio` or `Conditional PoS distribution`. The first is the paper-compatible scalar result. In the second, each sampled Global Difficulty is compared with all sampled Effort Spent values to obtain an empirical survival fraction; no closed-form survival equation is used. See the [worked empirical example](../Course-material/lectures/Yacraf-calculations.md#empirical-survival-function-what-the-calculator-actually-computes) and the explanation of this optional theoretical extension in the [calculation reference](../Course-material/lectures/Yacraf-calculations.md#probability-of-success-modes).
 
-Settings apply when `Calculate` is next pressed and are persisted when the save is saved. Calculated sample arrays are not persisted: they are regenerated from the declared input distributions, keeping save files small. Two calculations can therefore differ slightly because they contain new random draws.
+Settings apply when `Calculate` is next pressed and are persisted when the save is saved. Calculated sample arrays are not persisted: they are regenerated from the declared input distributions, keeping save files small. Two calculations can therefore differ slightly because they contain new random draws, unless a random seed is set.
 
 ### Plotting distributions
 

@@ -137,6 +137,11 @@ CALCULATE_VALUES_WIDTH = ADD_CLASS_WIDTH
 CALCULATE_VALUES_HEIGHT = ADD_CLASS_HEIGHT
 CALCULATE_VALUES_COLOR = "tomato"
 
+# Button for exporting the values in all setup views to a CSV or JSON file
+EXPORT_RESULTS_WIDTH = ADD_CLASS_WIDTH
+EXPORT_RESULTS_HEIGHT = ADD_CLASS_HEIGHT
+EXPORT_RESULTS_COLOR = "light salmon"
+
 # Button found at the bottom of a class block that adds another attribute to the class
 ADD_ATTRIBUTE_WIDTH = 1
 ADD_ATTRIBUTE_HEIGHT = 1

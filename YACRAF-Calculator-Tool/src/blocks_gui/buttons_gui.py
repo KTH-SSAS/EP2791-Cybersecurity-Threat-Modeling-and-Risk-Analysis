@@ -3,7 +3,7 @@ import importlib.util
 from general_gui import GUIModelingBlock
 from script_interface import ScriptInterface
 from helper_functions_general import convert_grid_coordinate_to_actual
-from default_coordinate_functions import get_save_coordinate, get_settings_coordinate, get_change_configuration_view_start_coordinate, get_change_setup_view_start_coordinate, get_create_class_coordinate, get_create_input_coordinate, get_to_setup_start_coordinate, get_create_connection_coordinate, get_calculate_values_coordinate, get_create_attribute_offset, get_create_configuration_view_offset, get_create_setup_view_offset, get_run_script_start_coordinate
+from default_coordinate_functions import get_save_coordinate, get_settings_coordinate, get_change_configuration_view_start_coordinate, get_change_setup_view_start_coordinate, get_create_class_coordinate, get_create_input_coordinate, get_to_setup_start_coordinate, get_create_connection_coordinate, get_calculate_values_coordinate, get_export_results_coordinate, get_create_attribute_offset, get_create_configuration_view_offset, get_create_setup_view_offset, get_run_script_start_coordinate
 from config import *
 
 class Button(GUIModelingBlock):
@@ -173,8 +173,17 @@ class TouchButton(Button):
         Button for calculating the values of all setup attributes
         """
         x, y = get_calculate_values_coordinate(LENGTH_UNIT) # Uses LENGTH_UNIT as zoom is ignored
-        command = lambda: model.calculate_values()
+        command = lambda: model.calculate_values_and_report()
         return TouchButton(model, view, "Calculate", x, y, CALCULATE_VALUES_WIDTH, CALCULATE_VALUES_HEIGHT, CALCULATE_VALUES_COLOR, command, ignore_zoom=True)
+
+    @staticmethod
+    def export_results(model, view):
+        """
+        Button for exporting the values of all setup attributes to a CSV or JSON file
+        """
+        x, y = get_export_results_coordinate(LENGTH_UNIT) # Uses LENGTH_UNIT as zoom is ignored
+        command = lambda: model.export_results()
+        return TouchButton(model, view, "Export results", x, y, EXPORT_RESULTS_WIDTH, EXPORT_RESULTS_HEIGHT, EXPORT_RESULTS_COLOR, command, ignore_zoom=True)
         
     @staticmethod
     def run_script(model, view, script_path, script_name, num_script_buttons):
