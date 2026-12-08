@@ -121,6 +121,8 @@ after a change to the app a browser refresh is enough; a change to the Python fi
   a block is selected; click empty canvas to close it and give the canvas the full width.
 - **Short labels on blocks:** blocks show compact labels such as PoC or GD P50. Hover over a label to see
   its full name.
+- **Block names** are always shown in full: a long name wraps onto more lines and the block's header grows
+  taller, on the canvas and in the PDF diagrams.
 - **Move a block:** drag it by its coloured header.
 - **Move the view (pan):** hold the mouse button on empty canvas and drag. The trackpad or scroll wheel
   scrolls as usual. The canvas grows as you place blocks further out.

@@ -50,8 +50,8 @@
 
   .node{position:absolute;width:196px;background:#fff;border:1px solid var(--line);border-radius:11px;box-shadow:var(--shadow);font-size:12px}
   .node.sel{outline:2px solid var(--accent);outline-offset:1px}
-  .node .hd{display:flex;align-items:center;gap:7px;padding:8px 10px;border-radius:11px 11px 0 0;color:#fff;cursor:move;font-weight:600}
-  .node .hd .t{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .node .hd{display:flex;align-items:flex-start;gap:7px;padding:8px 10px;border-radius:11px 11px 0 0;color:#fff;cursor:move;font-weight:600}
+  .node .hd .t{flex:1;min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.3}
   .node .hd .x{cursor:pointer;opacity:.85;font-size:14px;line-height:1}
   .node .bd{padding:8px 10px}
   .node .bd .row{display:flex;justify-content:space-between;gap:6px;padding:2px 0;color:var(--ink)}
@@ -1147,6 +1147,9 @@ function textWidth(t,size,bold){ let w=0; for(const ch of pdfChars(t)){ const c=
   w+=(c>=32&&c<127?HELV[c-32]:556)*(bold?1.06:1); } return w*size/1000; }
 function fitText(t,size,maxW,bold){ t=String(t==null?'':t); if(textWidth(t,size,bold)<=maxW) return t;
   while(t.length>1&&textWidth(t+'…',size,bold)>maxW) t=t.slice(0,-1); return t+'…'; }
+/* a block's name in the PDF diagram, wrapped to the block width (layout units: 176 wide, 12 pt bold) */
+function nameLines(n){ return wrapText(n.f.name||TYPE_NAME[n.type],12,176-12,true).map(l=>fitText(l,12,176-12,true)); }
+const headH=n=>24+(nameLines(n).length-1)*14;
 function wrapText(t,size,maxW,bold){ const words=String(t).split(/\s+/), lines=[]; let cur='';
   for(const w of words){ const tryLine=cur?cur+' '+w:w; if(textWidth(tryLine,size,bold)<=maxW||!cur) cur=tryLine; else { lines.push(cur); cur=w; } }
   if(cur) lines.push(cur); return lines; }
@@ -1232,8 +1235,8 @@ function abuseSubgraph(ac){
 
 /* Lay out one abuse case left to right and route its connections with the canvas router. */
 function layoutSubgraph(g){
-  const BW=176, COL=236, GAP=24, HEAD=24, ROWH=16;   // a 60-unit gap leaves the router room between columns
-  const h=n=>HEAD+8+blockRows(n).length*ROWH;
+  const BW=176, COL=236, GAP=24, ROWH=16;   // a 60-unit gap leaves the router room between columns
+  const h=n=>headH(n)+8+blockRows(n).length*ROWH;
   const depth={}; const evIds=new Set(g.events.map(n=>n.id));
   const dep=(n,seen=new Set())=>{ if(depth[n.id]!=null)return depth[n.id]; if(seen.has(n.id))return 0; seen.add(n.id);
     const preds=state.edges.filter(e=>e.to===n.id&&evIds.has(e.from)).map(e=>nodeById(e.from));
@@ -1272,11 +1275,11 @@ function drawDiagram(doc,g,area,hl=null){
   for(const e of [...g.edges].sort((a,b)=>onPathEdge(a)-onPathEdge(b))){ const pts=paths[edgeKey(e)]; if(!pts)continue; const q=pts.map(T);
     const on=onPathEdge(e), color=on?hl.color:(hl?'#d3d8e2':'#8893ab');
     doc.polyline(q,{lw:on?Math.max(1.2,2.2*s):Math.max(0.5,0.9*s),color}); doc.arrowHead(q[q.length-1],q[q.length-2],Math.max(3,(on?8:6)*s),color); }
-  for(const n of g.nodes){ const b=boxes[n.id]; const x=ox+b.x*s, y=oy+b.y*s, w=b.w*s, hh=b.h*s, head=24*s;
+  for(const n of g.nodes){ const b=boxes[n.id]; const x=ox+b.x*s, y=oy+b.y*s, w=b.w*s, hh=b.h*s, head=headH(n)*s;
     const on=hl&&hl.nodes.has(n.id), faded=hl&&!on;
     doc.rect(x,y,w,hh,{fill:'#ffffff',stroke:on?hl.color:(faded?'#e4e7ee':'#d0d6e2'),lw:on?Math.max(1.2,2.4*s):0.6,r:5*s});
     doc.topRounded(x,y,w,head,5*s,faded?mixHex(TYPE_COLOR[n.type],'#ffffff',0.62):TYPE_COLOR[n.type]);
-    doc.text(x+6*s,y+head*0.7,fitText(n.f.name||TYPE_NAME[n.type],12*s,w-10*s,true),12*s,{bold:true,color:'#ffffff'});
+    nameLines(n).forEach((t,k)=>doc.text(x+6*s,y+(16.8+14*k)*s,t,12*s,{bold:true,color:'#ffffff'}));
     blockRows(n).forEach(([k,v],i)=>{ const ry=y+head+(16*i+17)*s;
       doc.text(x+6*s,ry,fitText(k,10.5*s,w-16*s-textWidth(v,10.5*s,true),false),10.5*s,{color:faded?'#b5bbc6':'#5b6475'});
       doc.text(x+w-6*s,ry,v,10.5*s,{bold:true,color:faded?'#b5bbc6':'#1f2a44',align:'right'}); });
