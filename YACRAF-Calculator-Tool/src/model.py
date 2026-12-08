@@ -452,7 +452,8 @@ class Model:
         """
         # Manual local-cost distributions are sampled once per calculation and
         # reused wherever the same attack step appears in the graph.
-        reset_distribution_sampling_cache()
+        # With a random seed in the settings, every Calculate repeats the same samples
+        reset_distribution_sampling_cache(settings.get_random_seed())
         configure_distribution_display(settings.get_distribution_percentiles())
         configure_pos_calculation(settings.get_pos_calculation_mode())
 
@@ -504,6 +505,59 @@ class Model:
                     # their labels visually stale.
                     setup_class_gui.display_calculated_values()
                     
+    def calculate_values_and_report(self):
+        """
+        Calculates the values (the Calculate button) and reports any model warnings: always in the
+        terminal, and in a message box unless turned off in the settings
+        """
+        from results_export import calculation_warnings
+
+        self.calculate_values()
+        warnings = calculation_warnings(self)
+
+        for warning in warnings:
+            print(f"Warning: {warning}")
+
+        if warnings and settings.shows_model_warnings():
+            from tkinter import messagebox
+
+            messagebox.showwarning(
+                "Model warnings",
+                "\n\n".join(warnings) + "\n\nThe values were calculated. You can turn these messages off in the settings.",
+                parent=self.__root,
+            )
+
+        return warnings
+
+    def export_results(self):
+        """
+        Calculates, then saves every setup view's values to a CSV or JSON file chosen by the user
+        """
+        from tkinter import filedialog, messagebox
+        from results_export import collect_results, write_results
+
+        file_path = filedialog.asksaveasfilename(
+            parent=self.__root,
+            title="Export results",
+            initialfile=f"{settings.get_save_name()}_results.csv",
+            defaultextension=".csv",
+            filetypes=[("CSV table", "*.csv"), ("JSON", "*.json")],
+        )
+
+        if not file_path:
+            return None
+
+        self.calculate_values()
+
+        try:
+            write_results(collect_results(self), file_path)
+        except (OSError, ValueError) as error:
+            messagebox.showerror("Export results", f"Could not export the results:\n{error}", parent=self.__root)
+            return None
+
+        print(f"Exported results to {file_path}")
+        return file_path
+
     """
     def get_setup_view_names(self):
         return [view.get_name() for view in self.__setup_views]

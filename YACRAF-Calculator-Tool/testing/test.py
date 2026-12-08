@@ -6,6 +6,14 @@ import time
 from tkinter import font
 from io import StringIO
 
+# The paths below are relative to this folder, so make it the working directory; the suite can
+# then be started from anywhere, for example: python3 YACRAF-Calculator-Tool/testing/test.py
+os.chdir(os.path.dirname(os.path.abspath(__file__)))
+
+# The tests build their own models and never save, so they use a save name of their own: they then
+# work on a fresh clone without config/settings.txt and cannot touch the bundled saves.
+os.environ["YACRAF_SAVE_NAME"] = "gui_tests_unsaved"
+
 sys.path.append(os.path.join("..", "config"))
 from program_paths import IMPORT_PATHS
 
@@ -15,7 +23,7 @@ for path in IMPORT_PATHS:
 from model import Model
 from script_interface import ScriptInterface
 from configuration_class_calculation import ConfigurationClass
-from helper_functions_general import convert_grid_coordinate_to_actual, convert_actual_coordinate_to_grid
+from helper_functions_general import convert_grid_coordinate_to_actual, convert_actual_coordinate_to_grid, convert_string_to_value, convert_value_to_string
 from default_coordinate_functions import get_block_start_coordinates
 from config import *
 

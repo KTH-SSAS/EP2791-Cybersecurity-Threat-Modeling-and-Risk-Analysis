@@ -78,7 +78,7 @@ class Options:
         """
         Options for general settings to the program
         """
-        options = Options(model, view, 5, 2, "General settings")
+        options = Options(model, view, 5, 3, "General settings")
         
         entry_text = tk.StringVar()
         options.add_entry(0, 0, "Number of samples when sampling distributions:", settings.get_num_samples(), lambda: set_num_samples(entry_text.get()), entry_text)
@@ -105,6 +105,13 @@ class Options:
             initial_pos_button, "Conditional PoS distribution", settings.get_pos_calculation_mode() == "distribution",
             lambda: settings.set_pos_calculation_mode("distribution")
         )
+
+        seed_text = tk.StringVar()
+        current_seed = settings.get_random_seed()
+        options.add_entry(0, 2, "Random seed (empty: new results each Calculate):", "" if current_seed is None else current_seed, lambda: set_random_seed(seed_text.get()), seed_text)
+
+        options.add_label(2, 2, "Show model warnings after Calculate:")
+        options.add_toggle_button(3, 2, "Show warnings", settings.shows_model_warnings(), lambda: settings.set_show_model_warnings(True), lambda: settings.set_show_model_warnings(False))
         
     @staticmethod
     def configuration_class(model, view, configuration_class_gui, configuration_views):
@@ -378,6 +385,12 @@ def set_configuration_offset(configuration_input, input_offset_string):
         
     configuration_input.set_input_offset(input_offset)
     
+def set_random_seed(random_seed_string):
+    try:
+        settings.set_random_seed(random_seed_string)
+    except ValueError:
+        settings.set_random_seed(None)
+
 def set_num_samples(num_samples_string):
     try:
         settings.set_num_samples(num_samples_string)

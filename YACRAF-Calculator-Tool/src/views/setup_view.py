@@ -21,6 +21,7 @@ class SetupView(View):
         
         self.__create_connection_button = TouchButton.create_connection(model, self)
         self.__calculate_value_button = TouchButton.calculate_values(model, self)
+        self.__export_results_button = TouchButton.export_results(model, self)
         
         self.__run_script_buttons = []
         
@@ -46,6 +47,7 @@ class SetupView(View):
         
         self.__create_connection_button.move_block(move_x/2, 0)
         self.__calculate_value_button.move_block(move_x/2, 0)
+        self.__export_results_button.move_block(move_x/2, 0)
         
         for run_script_button in self.__run_script_buttons:
             run_script_button.move_block(move_x, move_y)

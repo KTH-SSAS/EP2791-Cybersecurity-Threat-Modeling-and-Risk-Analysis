@@ -66,6 +66,12 @@ def get_calculate_values_coordinate(length_unit):
     Returns the grid coordinate of the button calculating all attribute values in the setup views
     """
     return settings.get_canvas_width() / (2 * length_unit), 0
+
+def get_export_results_coordinate(length_unit):
+    """
+    Returns the grid coordinate of the button exporting the values in the setup views, right of the calculate button
+    """
+    return settings.get_canvas_width() / (2 * length_unit) + CALCULATE_VALUES_WIDTH, 0
     
 def get_create_attribute_offset():
     """
